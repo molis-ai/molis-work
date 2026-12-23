@@ -1,4 +1,4 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderCheckbox, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorMethodOption, ConnectorSetupLink, ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ConnectorSettingsCardView } from "./settings-view.js";
 
@@ -123,13 +123,13 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     const custom = card.declared_by === null && card.ui_kind === "mcp";
     const manual = custom || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app);
     const select = (key: string, label: string, values: Array<[string, string]>, selected?: string) => `<label class="settings-connector-field"><span>${e(uiText.text(label))}</span><select class="mw-input" data-protocol-field="${key}">${values.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
-    const fixed = ["authentication", "transport"].map(key => { const value = setup?.[key as "authentication" | "transport"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
+    const fixed = ["authentication"].map(key => { const value = setup?.[key as "authentication"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
     const start = primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-name-tools", { name: connectorName(card) }));
     // The one-click path sends the declared address and nothing else: the settings a service may also take are under 高级.
     if (variant === "main" && !manual) body = `<p>${uiText("workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers")}</p><input type="hidden" data-protocol-field="endpoint" value="${e(option.mcp.endpoint)}">${fixed}${start}${manualReturn}`;
     else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}
       ${manual ? `<p>${uiText("workbench.settings-connector-guide.service-needs-app-organization-configuration-before-authorizatio")}</p>` : ""}
-      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) + select("transport", "workbench.settings-connector-guide.transport", [["http", "Streamable HTTP"], ["sse", "SSE"]], setup?.transport) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
+      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
       ${variant === "own" ? primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-these-settings")) : start}${manualReturn}`;
   } else if (option.cli) {
     const cli = option.cli, ready = cli.state === "ready";
@@ -221,6 +221,7 @@ export function renderLocalConnectorPlan(plan: NonNullable<ConnectorSetupView["s
     ${localField("workbench.settings-connector-local.executable", local.source.executable)}
     ${localField("workbench.settings-connector-local.arguments", JSON.stringify(local.args)) + localField("workbench.settings-connector-local.working-directory", local.cwd)}
     ${local.environment_names.map(name => `<label class="settings-connector-field"><span>${e(name)}</span><input class="mw-input" data-local-secret="${e(name)}" type="password" autocomplete="off" required></label>`).join("")}
+    <div class="settings-connector-field">${renderCheckbox({ label: uiText.text("workbench.settings-connector-local.isolated"), checked: true, attrs: { "data-local-isolated": true, "aria-describedby": "local-isolated-note" } })}<p id="local-isolated-note">${uiText("workbench.settings-connector-local.isolated-note")}</p></div>
     <button type="submit" class="mw-btn mw-btn--primary" data-recheck-label="${e(uiText.text("workbench.settings-connector-guide.cli-recheck"))}">${uiText("workbench.settings-connector-local.start-verify")}</button><div data-protocol-result hidden></div>
   </form>`;
 }
@@ -230,7 +231,7 @@ export interface ConnectorSetupView {
   status: "prepared" | "pending" | "connected" | "cancelled" | "failed" | "expired";
   connection_id: string;
   expires_at: number;
-  setup?: { service_id: string; method: ConnectorMethodKind; display_name: string; connection_id?: string; endpoint?: string; authentication?: "none" | "bearer" | "oauth"; transport?: "http" | "sse" | "stdio";
+  setup?: { service_id: string; method: ConnectorMethodKind; display_name: string; connection_id?: string; endpoint?: string; authentication?: "none" | "bearer" | "oauth"; transport?: "http" | "stdio";
     local_setup?: { source: { kind: "executable"; executable: string }; args: string[]; cwd: string; environment_names: string[] } };
   presentation?: { authorization_url?: string; user_code?: string; cli_job?: string };
 }

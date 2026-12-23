@@ -1,38 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { type OAuthClientProvider, UnauthorizedError, auth } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
-import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { type OAuthClientProvider, UnauthorizedError, auth, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import { fetchWithinOrigin } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { CallToolResultSchema, ReadResourceResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { mcpConnectWait, type McpWaits, validMcpSignInHeader, validMcpWait } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { McpClientError, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { publicAddress } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
 import {
-  ConnectorMcpClient, inspectMcpClient, localMcpConnectionState, type McpDispatchWatch, type McpInspection, openLocalMcpClient, openStdioMcpChild,
-  runStdioMcpChild, trackMcpDispatch, watchMcpReplies,
+  type McpDispatchWatch, inspectMcpSession, localMcpConnectionState, localMcpFailure, MCP_MESSAGE_MAX_CHARS, type McpInspection, mcpResult, openLocalMcpSession, openMcpProgram,
+  trackMcpDispatch, UnusableMcpResult,
 } from "./mcp-local.js";
 import {
   activeMcpOperation, assertMcpAuthorizationPending, checkMcpOrigin, commitMcpConnection, createMcpConnectionPool, guardConnectorMcpFetch,
-  type McpConfiguration, type McpConnectionBinding, mcpConnectionIdentity, mcpCredentialBridge, mcpHostSession, type McpIdleRelease,
+  type McpConfiguration, type McpConnectionBinding, mcpConnectionIdentity, type McpOperationControl, mcpCredentialBridge, mcpHostSession, type McpIdleRelease,
   type McpOperationAuthority, mcpOperationAuthority, type McpRequestOptions, type McpServerConfiguration, type McpSessionOwner, type McpSessionView,
   mcpSourcePin, mcpWithdrawalOf, noOperation, type OpenedMcpConnection, type PooledMcpConnection, productMcpClientEligible, resolveMcpServer,
-  type StoredMcpConfiguration, watchEventStream,
+  type StoredMcpConfiguration,
 } from "./mcp-pool.js";
 import { beginConnectorAuthorization, checkConnectorSetupSubmission, connectorProductAuth, finishConnectorAuthorization } from "./oauth-authorization.js";
 import { mcpAuthentication, mcpServerFor } from "./oauth-declarations.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, saveConnectorAuthorizationPresentation } from "./service-records.js";
-import { stdioMcpLaunch } from "./stdio-mcp-launch.js";
+import { type StdioMcpLaunch, stdioMcpLaunch } from "./stdio-mcp-launch.js";
 import {
   connectorProtocolSecrets, createSerializedQueue, mcpInputFingerprint, withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
@@ -42,7 +40,6 @@ export interface StartMcpConnectionInput {
   token?: string; origin?: string; connectionId?: string; expectedRevision?: string; redirectUri?: string; setupId?: string;
   /** Left out for an address the person typed, the server decides: it lets the connection in, or asks for a sign-in. */
   authentication?: "none" | "bearer" | "oauth";
-  transport?: "http" | "sse";
   signInHeader?: string;
   waits?: McpWaits;
 }
@@ -57,7 +54,8 @@ interface McpToolRequestOptions extends McpRequestOptions {
 interface ConnectorMcpHostOptions {
   testServers?: Readonly<Record<string, McpServerConfiguration>>;
   now?: () => number;
-  stdioTransport?: (parameters: StdioServerParameters) => Transport;
+  /** Tests swap the pinned package of a declared server for a fixture. */
+  declaredLaunch?: (launch: StdioMcpLaunch) => StdioMcpLaunch;
   idleRelease?: McpIdleRelease;
 }
 
@@ -112,10 +110,13 @@ function ownRegisteredApp(home: string, connectionId: string): string | undefine
 }
 
 const refusalStatus = (error: unknown) =>
-  (error instanceof StreamableHTTPError || error instanceof SseError) && (error.code === 401 || error.code === 403) ? error.code : undefined;
+  error instanceof McpClientError && (error.http_status === 401 || error.http_status === 403) ? error.http_status : undefined;
 
-/** A sign-in the person typed was turned down: the page marks that field instead of blaming the address. */
+/** An address without a current MCP server says so; a typed sign-in that was turned down marks its own field instead of blaming the address. */
 function refusedSignIn(error: unknown, config: McpConfiguration): unknown {
+  if (error instanceof McpClientError && (error.http_status === 404 || error.http_status === 405)) {
+    return connectorErrors["connector.mcp.configuration"]("Address does not answer as an MCP server", { key: "workbench.connectors.error.mcp-address" }, { http_status: error.http_status });
+  }
   const status = config.mode === "bearer" ? refusalStatus(error) : undefined;
   if (status === undefined) return error;
   return connectorErrors["connector.mcp.authorization"]("MCP server refused the sign-in", config.signInHeader
@@ -128,10 +129,10 @@ function refusedSignIn(error: unknown, config: McpConfiguration): unknown {
  * follows. A page that takes registered apps only needs the app's client ID; no page at all needs the header.
  */
 async function connectUndecided(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, state: string, control: McpRequestOptions) {
-  try { return await useMcpClient(env, home, config, authority, inspectMcpClient, state, control); }
+  try { return await useMcpSession(env, home, config, authority, inspectMcpSession, state, control); }
   catch (error) { if (refusalStatus(error) !== 401) throw error; }
   config.mode = "oauth";
-  try { return await useMcpClient(env, home, config, authority, inspectMcpClient, state, control); }
+  try { return await useMcpSession(env, home, config, authority, inspectMcpSession, state, control); }
   catch (error) {
     control.signal?.throwIfAborted();
     if (error instanceof ActionError) throw error;
@@ -145,8 +146,11 @@ function safeError(error: unknown, refusal?: number): ActionError {
   const connectionRefusal = error instanceof ActionError && error.code.startsWith("connector.connection.") && Object.hasOwn(connectorErrors, error.code);
   if (error instanceof ActionError && !connectionRefusal) return error;
   if (error instanceof UnauthorizedError) return connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.mcp-reauthorize" });
-  const answer = error instanceof StreamableHTTPError && typeof error.code === "number" && error.code >= 400 ? { http_status: error.code }
-    : error instanceof McpError && refusal !== undefined && error.code === refusal ? { jsonrpc_code: refusal } : undefined;
+  if (error instanceof McpClientError && error.failure === "too_large") {
+    return connectorErrors["connector.mcp.provider"]("MCP message exceeds the size limit", { key: "workbench.connectors.error.response-limit", args: { limit: MCP_MESSAGE_MAX_CHARS / 1024 / 1024 } });
+  }
+  const answer = !(error instanceof McpClientError) ? undefined : error.http_status !== undefined ? { http_status: error.http_status }
+    : refusal !== undefined && error.jsonrpc_code === refusal ? { jsonrpc_code: refusal } : undefined;
   return connectorErrors["connector.mcp.provider"]("MCP request failed", { key: "workbench.connectors.error.mcp-failed" }, answer);
 }
 
@@ -176,8 +180,8 @@ function refusalNow(check: () => void): ActionError | undefined {
 }
 
 function keepsConnection(error: unknown): boolean {
-  if (error instanceof McpError) return error.code !== ErrorCode.RequestTimeout && error.code !== ErrorCode.ConnectionClosed;
-  return error instanceof ActionError && error.code.startsWith("actions.");
+  if (error instanceof McpClientError) return error.jsonrpc_code !== undefined;
+  return error instanceof UnusableMcpResult || error instanceof ActionError && error.code.startsWith("actions.");
 }
 
 // ---------------------------------------------------------------------------
@@ -270,50 +274,50 @@ async function refreshRemoteMcp(now: () => number, config: McpConfiguration, ses
   }
 }
 
-async function openRemoteMcp(config: McpConfiguration, authority: McpOperationAuthority, session: McpOAuthSession, wait: ConnectWait,
-  watch: () => McpDispatchWatch): Promise<{ client?: Client; authorizationUrl?: string } & Pick<OpenedMcpConnection, "pushChannel" | "ended">> {
+/**
+ * Signs each request in as the connection does. An expired sign-in is renewed and the refused request sent once more; a server that asks for
+ * more than was granted gets one new sign-in for it. The event stream is an extra, so a refusal there renews nothing.
+ */
+function signedFetch(config: McpConfiguration, authority: McpOperationAuthority, session: McpOAuthSession): typeof fetch {
+  const send = fetchWithinOrigin(session.fetch);
   const token = config.mode === "bearer" ? session.secrets.get("access") : null;
   if (config.mode === "bearer" && !token) throw connectorErrors["connector.mcp.authorization"]("Missing MCP bearer token", { key: "workbench.connectors.error.reconnect" });
-  const headers = !token ? undefined : config.signInHeader ? { [config.signInHeader]: token } : { Authorization: `${authority.server.tokenScheme ?? "Bearer"} ${token}` };
-  let initialized = false;
-  const connect = async (kind: "http" | "sse") => {
-    wait.signal.throwIfAborted();
-    const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
-    const push = kind === "http" ? watchEventStream(session.fetch) : undefined;
-    const transportOptions = { authProvider: config.mode === "oauth" ? session.oauth : undefined, requestInit: headers ? { headers } : undefined, fetch: push?.fetch ?? session.fetch };
-    const transport = kind === "http" ? new StreamableHTTPClientTransport(new URL(config.endpoint), transportOptions) : new SSEClientTransport(new URL(config.endpoint), transportOptions);
-    watchMcpReplies(transport, watch);
-    // An SSE start that is still waiting for its address never settles once closed, so the abort itself ends the attempt.
-    let stop: (reason: unknown) => void = () => {};
-    const stopped = new Promise<never>((_, reject) => { stop = reject; });
-    stopped.catch(() => {});
-    const abort = () => { stop(wait.signal.reason); void client.close().catch(() => {}); };
-    wait.signal.addEventListener("abort", abort, { once: true });
-    try {
-      await Promise.race([client.connect(transport, { signal: wait.signal }), stopped]);
-      initialized = true;
-      session.checkActive();
-      config.transport = kind;
-      if (transport instanceof StreamableHTTPClientTransport) {
-        return { client, pushChannel: push!.channel, ended: (error: unknown) => error instanceof StreamableHTTPError && error.code === 404 && transport.sessionId !== undefined };
-      }
-      client.onerror = error => { if (error instanceof SseError) void client.close().catch(() => {}); };
-      return { client, pushChannel: () => 0 };
-    } catch (error) {
-      await client.close().catch(() => {});
-      throw wait.failure() ?? error;
-    } finally { wait.signal.removeEventListener("abort", abort); }
+  let renewed = false, scopeAsked: string | undefined;
+  const signed: typeof fetch = async (input, init) => {
+    const headers = new Headers(init?.headers), access = config.mode === "oauth" ? (await session.oauth.tokens())?.access_token : token;
+    if (access) headers.set(config.signInHeader ?? "Authorization", config.signInHeader ? access : `${config.mode === "oauth" ? "Bearer" : authority.server.tokenScheme ?? "Bearer"} ${access}`);
+    const response = await send(input as string, { ...init, headers });
+    if (response.ok) { renewed = false; scopeAsked = undefined; }
+    if (config.mode !== "oauth" || init?.method !== "POST" || response.status !== 401 && response.status !== 403) return response;
+    const challenge = response.headers.get("www-authenticate"), { resourceMetadataUrl, scope, error } = extractWWWAuthenticateParams(response);
+    if (response.status === 401 ? renewed : error !== "insufficient_scope" || scopeAsked === challenge) return response;
+    if (response.status === 401) renewed = true; else scopeAsked = challenge ?? undefined;
+    await response.body?.cancel();
+    if (await auth(session.oauth, { serverUrl: config.endpoint, resourceMetadataUrl, scope, fetchFn: session.fetch }) !== "AUTHORIZED") throw new UnauthorizedError();
+    return signed(input, init);
   };
-  try { return await connect(config.transport); }
-  catch (error) {
+  return signed;
+}
+
+async function openRemoteMcp(home: string, config: McpConfiguration, authority: McpOperationAuthority, session: McpOAuthSession, wait: ConnectWait,
+  events: Partial<Pick<McpConnectionBinding, "changed" | "ended">> = {}): Promise<{ session?: McpSession; authorizationUrl?: string }> {
+  const signed = signedFetch(config, authority, session);
+  wait.signal.throwIfAborted();
+  try {
+    const opened = await connectorHost().mcp.openRemote(home, { endpoint: config.endpoint, fetch: signed, signal: wait.signal,
+      max_message_chars: MCP_MESSAGE_MAX_CHARS, idle_timeout_ms: config.waits?.idle_timeout_ms, onNotification: listingChanged(events), onEnded: () => events.ended?.() });
+    try { session.checkActive(); } catch (error) { await opened.close(); throw error; }
+    return { session: opened };
+  } catch (error) {
     if (session.authorizationUrl()) return { authorizationUrl: session.authorizationUrl() };
-    if (!initialized && config.transport === "http" && error instanceof StreamableHTTPError && [404, 405].includes(error.code ?? 0)) {
-      try { return await connect("sse"); }
-      catch (fallbackError) { if (session.authorizationUrl()) return { authorizationUrl: session.authorizationUrl() }; throw fallbackError; }
-    }
-    throw error;
+    throw wait.failure() ?? error;
   }
 }
+
+/** What was listed no longer holds once the server says so. */
+const listingChanged = (events: Partial<Pick<McpConnectionBinding, "changed">>) => (method: string) => {
+  if (method === "notifications/tools/list_changed" || method === "notifications/resources/list_changed") events.changed?.();
+};
 
 function resolveStdioLaunch(authority: McpOperationAuthority, config: McpConfiguration, session: McpOAuthSession) {
   const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
@@ -321,46 +325,60 @@ function resolveStdioLaunch(authority: McpOperationAuthority, config: McpConfigu
   return stdioMcpLaunch(authority.server.stdio!, { client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") });
 }
 
-async function useMcpClient<T>(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, run: (client: Client, wait: ConnectWait) => Promise<T>, state?: string, control: McpRequestOptions = {}): Promise<{ result?: T; authorizationUrl?: string }> {
-  const wait = connectWait(config.waits, control.signal), { signal } = wait, attempt: McpRequestOptions = { ...control, signal };
+type SessionUse<T> = (session: McpSession, wait: ConnectWait) => Promise<T>;
+
+async function useMcpSession<T>(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, run: SessionUse<T>, state?: string, control: McpRequestOptions = {}): Promise<{ result?: T; authorizationUrl?: string }> {
+  const wait = connectWait(config.waits, control.signal), attempt: McpRequestOptions = { ...control, signal: wait.signal };
   const session = createMcpOAuthSession(env, home, config, authority, state, () => attempt, wait.answered);
   try { return await useMcpAttempt(env, home, config, authority, run, session, wait, state, control); }
   catch (error) { throw wait.failure() ?? error; }
   finally { wait.done(); }
 }
 
-async function useMcpAttempt<T>(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, run: (client: Client, wait: ConnectWait) => Promise<T>, session: McpOAuthSession, wait: ConnectWait, state: string | undefined, control: McpRequestOptions): Promise<{ result?: T; authorizationUrl?: string }> {
+async function useMcpAttempt<T>(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, run: SessionUse<T>, session: McpOAuthSession,
+  wait: ConnectWait, state: string | undefined, control: McpRequestOptions): Promise<{ result?: T; authorizationUrl?: string }> {
   const { signal } = wait;
   signal.throwIfAborted(); session.checkActive();
+  let opened: { session?: McpSession; authorizationUrl?: string };
   if (authority.server.stdio) {
-    return runStdioMcpChild(home, resolveStdioLaunch(authority, config, session),
-      { ...control, stdioTransport: env.options.stdioTransport, checkActive: session.checkActive }, client => run(client, wait));
+    opened = { session: await openDeclaredProgram(env, home, config, authority, session, control, () => ({ assertCurrent: session.checkActive, dispatch: control.dispatch }), { signal }) };
+  } else {
+    const authorizationUrl = await refreshRemoteMcp(env.now, config, session, state);
+    opened = authorizationUrl ? { authorizationUrl } : await openRemoteMcp(home, config, authority, session, wait);
   }
-  const authorizationUrl = await refreshRemoteMcp(env.now, config, session, state);
-  if (authorizationUrl) return { authorizationUrl };
-  const opened = await openRemoteMcp(config, authority, session, wait, () => control);
-  if (!opened.client) return { authorizationUrl: opened.authorizationUrl };
-  const client = opened.client, abort = () => { void client.close().catch(() => {}); };
-  signal.addEventListener("abort", abort, { once: true });
+  if (!opened.session) return { authorizationUrl: opened.authorizationUrl };
   try {
-    const result = await run(client, wait);
+    const result = await run(opened.session, wait);
     session.checkActive();
     signal.throwIfAborted();
     return { result };
   } catch (error) {
     if (session.authorizationUrl()) return { authorizationUrl: session.authorizationUrl() };
     throw error;
-  } finally {
-    signal.removeEventListener("abort", abort);
-    await client.close().catch(() => {});
-  }
+  } finally { await opened.session.close().catch(() => {}); }
+}
+
+/** A server a plugin declares as a package of the release, run by the Host's own Node (`stdio-mcp-launch.ts`). */
+async function openDeclaredProgram(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, session: McpOAuthSession, control: McpOperationControl,
+  current: () => McpDispatchWatch, events: { signal?: AbortSignal } & Partial<Pick<McpConnectionBinding, "changed" | "ended">>): Promise<McpSession> {
+  const pinned = resolveStdioLaunch(authority, config, session), launch = env.options.declaredLaunch?.(pinned) ?? pinned;
+  await control.beforeDispatch?.();
+  events.signal?.throwIfAborted();
+  session.checkActive();
+  requireSynchronous(control.assertCurrent?.());
+  const opened = await openMcpProgram(home, { executable: launch.command, args: launch.args, cwd: null, environment: launch.env, isolation: "if-available",
+    signal: events.signal, onNotification: listingChanged(events), onEnded: () => events.ended?.() }, current);
+  try { session.checkActive(); } catch (error) { await opened.close(); throw error; }
+  return opened;
 }
 
 async function openPooledMcp(env: McpHostEnv, home: string, config: StoredMcpConfiguration, authority: McpOperationAuthority, binding: McpConnectionBinding): Promise<OpenedMcpConnection> {
-  const signal = binding.control.signal;
+  const events = { changed: () => binding.changed(), ended: () => binding.ended() }, { signal } = binding.control;
   if (config.transport === "stdio") {
-    const client = await openLocalMcpClient(home, config, localMcpConnectionState(home, config).environment, () => binding.control, signal);
-    return { client, close: () => client.close(), pushChannel: () => 0 };
+    try {
+      return { session: await openLocalMcpSession(home, config, localMcpConnectionState(home, config).environment, () => binding.control,
+        { signal, onNotification: listingChanged(events), onEnded: events.ended }) };
+    } catch (error) { signal?.throwIfAborted(); throw error instanceof McpClientError ? localMcpFailure(error, config.launch) : error; }
   }
   // Until it is open, and each time its sign-in is renewed, the connection is under the connect wait; afterwards a call has its own.
   // A session withdrawn meanwhile has another control in the binding, which refuses the next request (S-mcp-session-pool).
@@ -376,19 +394,19 @@ async function openPooledMcp(env: McpHostEnv, home: string, config: StoredMcpCon
   session.checkActive();
   const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
   if (authority.server.stdio) {
-    return openStdioMcpChild(home, resolveStdioLaunch(authority, config, session), env.options.stdioTransport, () => ({ assertCurrent: session.checkActive, dispatch: binding.control.dispatch }), { ...binding.control, checkActive: session.checkActive });
+    return { session: await openDeclaredProgram(env, home, config, authority, session, binding.control,
+      () => ({ assertCurrent: () => { session.checkActive(); requireSynchronous(binding.control.assertCurrent?.()); }, dispatch: binding.control.dispatch }), { signal, ...events }) };
   }
   const opened = await connecting(async wait => {
     if (await refreshRemoteMcp(env.now, config, session)) throw reauthorize();
-    return openRemoteMcp(config, authority, session, wait, () => binding.control);
+    return openRemoteMcp(home, config, authority, session, wait, events);
   });
-  if (!opened.client) throw reauthorize();
-  const client = opened.client;
+  if (!opened.session) throw reauthorize();
   const prepare = async () => {
     session.checkActive();
     if (await connecting(() => refreshRemoteMcp(env.now, config, session))) throw reauthorize();
   };
-  return { client, close: () => client.close(), prepare, pushChannel: opened.pushChannel, ended: opened.ended };
+  return { session: opened.session, prepare };
 }
 
 function fingerprintOf(home: string, config: StoredMcpConfiguration, identity: string, revision: string, stdio: boolean): string {
@@ -417,7 +435,7 @@ function startMcpConnectionImpl(env: McpHostEnv, home: string, input: StartMcpCo
     }
     const connectionId = input.connectionId ?? randomUUID();
     const config: McpConfiguration = { connectionId, serviceId: input.serviceId, protocol: "mcp", displayName, endpoint, redirectUri,
-      sessionId: randomUUID(), mode, transport: input.transport ?? "http", ...(server.tokenScheme ? { tokenScheme: server.tokenScheme } : {}), ...choices };
+      sessionId: randomUUID(), mode, transport: "http", ...(server.tokenScheme ? { tokenScheme: server.tokenScheme } : {}), ...choices };
     if (resolved.owner) {
       config.source = mcpSourcePin(resolved.owner, endpoint, mode);
       config.sourceGeneration = mcpHostSession + resolved.owner.installation_generation;
@@ -431,8 +449,7 @@ function startMcpConnectionImpl(env: McpHostEnv, home: string, input: StartMcpCo
       if (product) input = { ...input, clientId: product.clientId, clientSecret: product.clientSecret };
     }
     await control.beforeDispatch?.(); control.signal?.throwIfAborted(); authority.check();
-    checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "mcp", endpoint, authentication: mode, transport: input.transport ?? "http", connection_id: input.connectionId });
-    if (input.transport !== undefined && !["http", "sse"].includes(input.transport)) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP transport", { key: "common.error.invalid" });
+    checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "mcp", endpoint, authentication: mode, transport: "http", connection_id: input.connectionId });
     if (mode === "oauth" && server.registration === "manual" && !input.clientId?.trim()) throw connectorErrors["connector.mcp.configuration"]("MCP requires a registered OAuth client", { key: "workbench.connectors.error.client-id" });
     if (input.connectionId !== undefined) {
       const previous = withConnectorConnections(home, (store, read) => {
@@ -456,7 +473,7 @@ function startMcpConnectionImpl(env: McpHostEnv, home: string, input: StartMcpCo
     const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, env.now(), input.setupId);
     try {
       const connected = undecided ? await connectUndecided(env, home, config, authority, state, control)
-        : await useMcpClient(env, home, config, authority, inspectMcpClient, state, control);
+        : await useMcpSession(env, home, config, authority, inspectMcpSession, state, control);
       authority.check(); assertMcpAuthorizationPending(home, state, env.now());
       if (connected.authorizationUrl) { withConnectorProtocols(home, store => store.update(state, config)); saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: connected.authorizationUrl }); return { connectionId, authorizationId, authorizationUrl: connected.authorizationUrl }; }
       if (!connected.result) throw connectorErrors["connector.mcp.provider"]("MCP initialization incomplete", { key: "workbench.connectors.error.mcp-failed" });
@@ -492,7 +509,7 @@ async function completeMcpAuthorizationImpl(env: McpHostEnv, home: string, input
       try { await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.fetch }); }
       catch (error) { throw wait.failure() ?? error; }
       finally { wait.done(); }
-      const connected = await useMcpClient(env, home, config, authority, inspectMcpClient, state);
+      const connected = await useMcpSession(env, home, config, authority, inspectMcpSession, state);
       if (!connected.result) throw connectorErrors["connector.mcp.authorization"]("MCP authorization incomplete", { key: "workbench.connectors.error.authorization-incomplete" });
       commitMcpConnection(home, config, state, env.now(), authority.commit, authority.source);
       return { connectionId: config.connectionId, serviceId: config.serviceId, ...connected.result };
@@ -503,8 +520,16 @@ async function completeMcpAuthorizationImpl(env: McpHostEnv, home: string, input
   });
 }
 
+interface McpOperation {
+  readonly signal: AbortSignal;
+  readonly waits?: McpWaits;
+  checkCurrent(): void;
+  /** Sends the one request this operation is for; whether the server answered it decides what can be said of a failure. */
+  ask<S extends AnySchema>(method: "tools/call" | "resources/read", params: Record<string, unknown>, schema: S): Promise<SchemaOutput<S>>;
+}
+
 function runMcpConnectionImpl<T>(env: McpHostEnv, home: string, id: string, reqOptions: McpRequestOptions,
-  run: (connection: PooledMcpConnection, signal: AbortSignal, checkCurrent: () => void, waits: McpWaits | undefined) => Promise<T>) {
+  run: (connection: PooledMcpConnection, operation: McpOperation) => Promise<T>) {
   return withConnectorRequest(home, id, reqOptions.signal, request => env.serialized(home, id, async () => {
     request.throwIfAborted();
     const own = new AbortController(), signal = own.signal, follow = () => own.abort(request.reason);
@@ -528,7 +553,17 @@ function runMcpConnectionImpl<T>(env: McpHostEnv, home: string, id: string, reqO
         const result = await env.pool.use(target, attempt,
           binding => openPooledMcp(env, home, config, authority, binding),
           async connection => {
-            const answer = await run(connection, signal, checkCurrent, waits);
+            const answer = await run(connection, { signal, checkCurrent, waits, async ask(method, params, schema) {
+              const sent = dispatch;
+              try {
+                const result = await connection.session.request(method, params, { signal });
+                sent.answer();
+                return mcpResult(schema, result);
+              } catch (error) {
+                if (error instanceof McpClientError && error.jsonrpc_code !== undefined) sent.answer(error.jsonrpc_code);
+                throw error;
+              }
+            } });
             if (local) { await beforeDispatch?.(); signal.throwIfAborted(); }
             return answer;
           },
@@ -548,9 +583,16 @@ function runMcpConnectionImpl<T>(env: McpHostEnv, home: string, id: string, reqO
   }));
 }
 
+const outputSchemas = new AjvJsonSchemaValidator();
+/** A tool that says what its result looks like must return it so, unless it reports an error. */
+function assertStructuredResult(schema: Record<string, unknown>, result: SchemaOutput<typeof CallToolResultSchema>): void {
+  if (!result.structuredContent && result.isError) return;
+  if (!result.structuredContent || !outputSchemas.getValidator(schema)(result.structuredContent).valid) throw new UnusableMcpResult("MCP tool result does not match its output schema");
+}
+
 /** Preset addresses stay pinned; the generic MCP entry validates the address the person explicitly supplied. */
 export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
-  if ((options.testServers || options.stdioTransport || options.idleRelease) && process.env.NODE_ENV !== "test") throw new Error("MCP test endpoints require NODE_ENV=test");
+  if ((options.testServers || options.declaredLaunch || options.idleRelease) && process.env.NODE_ENV !== "test") throw new Error("MCP test endpoints require NODE_ENV=test");
   const now = options.now ?? Date.now;
   const pool = createMcpConnectionPool({ idleRelease: options.idleRelease, now });
   const env: McpHostEnv = {
@@ -559,18 +601,15 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     resolveServer: (home, serviceId, requested) => resolveMcpServer(home, serviceId, requested, options.testServers),
     active: (home, id) => activeMcpOperation(home, id, options.testServers),
   };
-  /** Only a silence the person chose ends a running call; progress from the server starts it again. */
-  const quiet = (signal: AbortSignal, waits: McpWaits | undefined): RequestOptions =>
-    ({ signal, ...(waits ? { timeout: waits.idle_timeout_ms, resetTimeoutOnProgress: true, onprogress: () => {} } : {}) });
   const listOn = async (connection: PooledMcpConnection, signal: AbortSignal, waits: McpWaits | undefined) => {
     const since = connection.listing(), wait = connectWait(waits, signal);
     try {
-      const listed = await inspectMcpClient(connection.client, wait);
+      const listed = await inspectMcpSession(connection.session, wait);
       connection.remember(listed, since);
       return listed;
     } finally { wait.done(); }
   };
-  const inspectMcpConnection = (home: string, id: string, reqOptions: McpRequestOptions = {}) => runMcpConnectionImpl(env, home, id, reqOptions, (connection, signal, _current, waits) => listOn(connection, signal, waits));
+  const inspectMcpConnection = (home: string, id: string, reqOptions: McpRequestOptions = {}) => runMcpConnectionImpl(env, home, id, reqOptions, (connection, { signal, waits }) => listOn(connection, signal, waits));
   const getMcpConnectionDescriptor = async (home: string, id: string, reqOptions: { signal?: AbortSignal } = {}) => {
     const { config: before, authority } = await env.active(home, id);
     const row = withConnectorConnections(home, store => store.require(id), "required");
@@ -581,7 +620,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     return { kind: "mcp" as const, connection_id: id, service_id: row.service_id, display_name: row.display_name, revision, available: true, ...capabilities };
   };
   const callMcpConnectionTool = (home: string, id: string, name: string, args: Record<string, unknown>, reqOptions: McpToolRequestOptions = {}) =>
-    runMcpConnectionImpl(env, home, id, reqOptions, async (connection, signal, checkCurrent, waits) => {
+    runMcpConnectionImpl(env, home, id, reqOptions, async (connection, { signal, checkCurrent, waits, ask }) => {
       if (!name.trim() || name.length > 256) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP tool name", { key: "workbench.connectors.error.tool-invalid" });
       const kept = connection.inspection;
       let available: Awaited<ReturnType<typeof listOn>>;
@@ -598,20 +637,22 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         throw new ActionError("actions.provider_changed", "MCP tool input schema changed", { text_key: "workbench.connectors.error.tool-changed" });
       }
       await reqOptions.beforeDispatch?.(); signal.throwIfAborted(); checkCurrent();
-      return connection.client.callTool({ name, arguments: args }, undefined, quiet(signal, waits));
+      const result = await ask("tools/call", { name, arguments: args }, CallToolResultSchema);
+      if (tool.outputSchema) assertStructuredResult(tool.outputSchema, result);
+      return result;
     });
   const readMcpConnectionResource = (home: string, id: string, uri: string, reqOptions: McpRequestOptions = {}) =>
-    runMcpConnectionImpl(env, home, id, reqOptions, async ({ client }, signal, checkCurrent, waits) => {
+    runMcpConnectionImpl(env, home, id, reqOptions, async (_connection, { signal, checkCurrent, ask }) => {
       if (!uri.trim() || uri.length > 4096) throw connectorErrors["connector.mcp.configuration"]("Invalid resource URI", { key: "workbench.connectors.error.resource-invalid" });
       await reqOptions.beforeDispatch?.(); signal.throwIfAborted(); checkCurrent();
-      return client.readResource({ uri }, quiet(signal, waits));
+      return ask("resources/read", { uri }, ReadResourceResultSchema);
     });
   const resolveMcpConnectionToken = (home: string, id: string, endpoint: string, control?: McpRequestOptions) => env.serialized(home, id, async () => {
     const { config, authority } = await env.active(home, id);
     if (config.transport === "stdio") throw connectorErrors["connector.mcp.configuration"]("Local MCP credentials cannot be reused remotely", { key: "common.error.invalid" });
     if (!mcpCredentialBridge(config)) throw connectorErrors["connector.mcp.configuration"]("MCP connection requires the managed transport", { key: "workbench.connectors.error.use-tools" });
     if (new URL(endpoint).href !== config.endpoint) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint does not match the bound URL", { key: "workbench.connectors.error.endpoint-mismatch" });
-    const ready = await useMcpClient(env, home, config, authority, async () => true, undefined, control);
+    const ready = await useMcpSession(env, home, config, authority, async () => true, undefined, control);
     if (!ready.result) throw connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
     authority.check();
     return connectorProtocolSecrets(home, id).get("access") ?? null;

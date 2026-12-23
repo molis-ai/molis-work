@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { acquireHomeOwner, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorProtocolSecrets, McpProcessGroupTransport, mcpSessionOwner, type McpSessionOwner,
+  callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorProtocolSecrets, createConnectorMcpHost, mcpSessionOwner, type McpSessionOwner,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import {
-  connectorManagementActions, type ConnectorProtocolConfiguration, endLeftoverMcpProcessGroups, withConnectorConnections, withConnectorProtocols,
+  connectorManagementActions, type ConnectorProtocolConfiguration, withConnectorConnections, withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
@@ -235,7 +234,7 @@ test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configur
   writeFileSync(join(home.home, "bad.mjs"), "process.stderr.write('fixture-local-credential');process.exit(3);");
   await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at,
     launch: { ...plan.launch, args: ["bad.mjs"] } }, { beforeDispatch() {} }), error => error instanceof ActionError
-      && error.code === "connector.mcp.provider" && error.text_key === "workbench.connectors.error.local-failed"
+      && error.code === "connector.mcp.provider" && error.text_key === "workbench.connectors.error.local-failed-isolated"
       && !error.message.includes("fixture-local-credential") && !JSON.stringify(error).includes("fixture-local-credential"));
   assert.deepEqual(withConnectorConnections(home.home, store => store.require(result.connectionId)), original);
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
@@ -306,106 +305,47 @@ test("C-06 S-36 a local launch declaring a name on C-06's list is refused by tha
   });
 });
 
-// Official stdio servers (Feishu/Lark) start through the same transport, from an environment their driver builds: the transport itself
-// refuses a name on the list, so no driver can hand one to a child.
+// A server a plugin declares (Feishu/Lark) starts the same way, from an environment its declaration builds: the start itself refuses a name
+// on the list, so no declaration can hand one to a child.
 test("C-06 S-36 the official stdio start refuses a name on C-06's list by that name, before any program starts", async t => {
   const home = await openTestHome(t);
   for (const name of STARTUP_CODE_VARIABLES) await t.test(name, async () => {
     const marker = join(home.home, `official-started-${name}`);
-    const transport = new McpProcessGroupTransport({ command: process.execPath, args: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`],
-      env: { OFFICIAL_APP_ID: "fixture-app", [name]: "--no-warnings" }, cwd: home.home });
-    await assert.rejects(transport.start(), refusedFor(name));
-    assert.equal(transport.pid, null, "no child was started");
-    assert.equal(existsSync(marker), false);
+    const host = createConnectorMcpHost({ declaredLaunch: launch => ({ command: launch.command,
+      args: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`], env: { OFFICIAL_APP_ID: "fixture-app", [name]: "--no-warnings" } }) });
+    await assert.rejects(host.startMcpConnection(home.home, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: "http://localhost:19357" }), refusedFor(name));
+    assert.equal(existsSync(marker), false, "no child was started");
   });
 });
 
-// A Host that crashes cannot close the local MCP programs it started. Each Host writes the process groups it has running in its own ledger
-// file in the Home, and the Host that next takes the Home's lock ends the groups of a Host no longer running (C-09). Another instance of
-// the Home that does not get the lock ends nothing, and a Host still running keeps its programs and its rows. A group is ended only when
-// its leader is still the program that was started, started at the recorded time: a pid now leading another program, a process that
-// does not lead its own group, or one started later under a reused pid is left alone.
-test("C-09 local MCP process groups a crashed Host left running end once the Home's next Host takes its lock; a Host still running keeps its own, another instance without the lock ends nothing, and a reused id is left alone", { skip: process.platform === "win32" }, async t => {
-  const home = mkdtempSync(join(tmpdir(), "molis-mcp-groups-")), ledgers = join(home, "connectors", "mcp-process-groups");
-  const strays: number[] = [];
-  t.after(() => { for (const pid of strays) try { process.kill(-pid, "SIGKILL"); } catch { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } } rmSync(home, { recursive: true, force: true }); });
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
-  const until = async (done: () => boolean, what: string) => {
-    for (const deadline = Date.now() + 10_000; !done(); await delay(50)) if (Date.now() > deadline) assert.fail(what);
+// A Host that is killed or crashes cannot close the local MCP programs it started: each ends with it, together with whatever it started
+// itself, whether or not a Host starts again (C-09). The programs of another Host of the same Home are not touched.
+test("C-09 local MCP programs end with the Host that started them, however it ends, helpers included; another Host's program keeps running", { skip: process.platform === "win32" }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-mcp-killed-"))), running: ChildProcess[] = [];
+  t.after(() => { for (const host of running) host.kill("SIGKILL"); rmSync(home, { recursive: true, force: true }); });
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // A program that starts a helper of its own, as `npx` does, says both ids and stays although its input ends.
+  writeFileSync(join(home, "server.mjs"), `import{spawn}from"node:child_process";import{createInterface}from"node:readline";
+const helper=spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});setInterval(()=>{},1000);
+for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
+process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result:m.method==="initialize"?{protocolVersion:m.params.protocolVersion,capabilities:{},serverInfo:{name:"s",version:"1"}}:{pids:[process.pid,helper.pid]}})+"\\n");}`);
+  const script = `const { createMcpClient } = await import(process.argv[1]); const home = process.argv[2], client = createMcpClient({ privatePaths: () => [] });
+for (const isolation of ["if-available", "off"]) { const session = await client.openProgram(home, { executable: process.execPath, args: ["server.mjs"], cwd: home, environment: {}, isolation, max_message_chars: 1e6, authorize: () => ({ assertCurrent() {} }) });
+  console.log(JSON.stringify((await session.request("pids", {})).pids)); }
+setInterval(() => {}, 1000);`;
+  const start = async () => {
+    const host = spawn(process.execPath, ["--input-type=module", "-e", script, import.meta.resolve("@molis-ai/molis-work-service-agent-host"), home], { stdio: ["ignore", "pipe", "inherit"] });
+    running.push(host);
+    const pids: number[] = [];
+    for await (const line of createInterface({ input: host.stdout })) if (pids.push(...JSON.parse(line) as number[]) === 4) break;
+    // Inside Linux's isolation a program sees numbers of its own, so only the ones started outside it can be watched there.
+    return { host, pids: process.platform === "linux" ? pids.slice(2) : pids };
   };
-  const ledgerFiles = () => existsSync(ledgers) ? readdirSync(ledgers).filter(name => name.endsWith(".json")) : [];
-  const groupsOf = (host: number) => ledgerFiles().map(name => JSON.parse(readFileSync(join(ledgers, name), "utf8")) as { host: { pid: number }; groups: { pid: number }[] })
-    .filter(ledger => ledger.host.pid === host).flatMap(ledger => ledger.groups.map(group => group.pid));
-  const startedAt = (pid: number) => execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }).trim().replace(/\s+/gu, " ");
-  const idle = "setInterval(() => {}, 1000)";
-  // A Home an earlier Host already ran in.
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-
-  // The Host that keeps running (this process) has a program of its own.
-  const running = new McpProcessGroupTransport({ command: process.execPath, args: ["-e", idle], env: {}, cwd: home }, home);
-  running.onerror = () => undefined;
-  await running.start();
-  const kept = running.pid as number;
-  strays.push(kept);
-  await until(() => groupsOf(process.pid).includes(kept), "the running Host's group is in its own ledger");
-
-  // A Host whose program starts a helper of its own, as `npx` does, is killed before it closes the program.
-  const helperFile = join(home, "helper-pid");
-  const programArgs = ["-e", `const {spawn}=require("node:child_process");const h=spawn(process.execPath,["-e",${JSON.stringify(idle)}],{stdio:"ignore"});require("node:fs").writeFileSync(${JSON.stringify(helperFile)},String(h.pid));${idle}`];
-  const crashedHostScript = `const [host, connections, home, args] = process.argv.slice(1);
-await import(host);
-const { McpProcessGroupTransport } = await import(connections);
-const transport = new McpProcessGroupTransport({ command: process.execPath, args: JSON.parse(args), env: {}, cwd: home }, home);
-transport.onerror = () => {};
-await transport.start();
-process.stdout.write(transport.pid + "\\n");
-${idle};`;
-  const crashedHost = spawn(process.execPath, ["--input-type=module", "-e", crashedHostScript, import.meta.resolve("@molis-ai/molis-work-app-local-host"),
-    import.meta.resolve("@molis-ai/molis-work-service-connectors/testing"), home, JSON.stringify(programArgs)],
-    { stdio: ["ignore", "pipe", "inherit"] });
-  strays.push(crashedHost.pid as number);
-  const leader = await new Promise<number>((resolve, reject) => {
-    let out = "";
-    crashedHost.stdout.on("data", chunk => { out += String(chunk); if (out.includes("\n")) resolve(Number(out.split("\n")[0])); });
-    crashedHost.once("exit", code => reject(new Error(`the crashing Host exited early (${code})`)));
-  });
-  strays.push(leader);
-  await until(() => existsSync(helperFile) && groupsOf(crashedHost.pid as number).includes(leader), "the crashing Host's program started its helper and is in that Host's ledger");
-  const helper = Number(readFileSync(helperFile, "utf8"));
-  crashedHost.kill("SIGKILL");
-  await once(crashedHost, "exit");
-
-  // Another instance of the Home that has not taken the lock ends nothing.
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  assert.ok(alive(leader) && alive(helper) && alive(kept), "an instance without the Home's lock ends no program");
-
-  // The Host that takes the lock ends the crashed Host's groups, and only those.
-  const owner = acquireHomeOwner(home);
-  try { await until(() => !alive(leader) && !alive(helper), "the Host holding the lock ended the crashed Host's program and its helper"); }
-  finally { owner.release(); }
-  assert.deepEqual(groupsOf(crashedHost.pid as number), [], "the crashed Host's ledger was taken");
-  assert.ok(alive(kept), "the program of the Host still running is not ended");
-  assert.deepEqual(groupsOf(process.pid), [kept], "and its row is kept");
-
-  // In a dead Host's ledger: an id that now leads another program, a process that does not lead its own group, and a program like the
-  // recorded one started later under its id. None is ended.
-  const other = spawn(process.execPath, ["-e", idle], { detached: true, stdio: "ignore" }), member = spawn(process.execPath, ["-e", idle], { stdio: "ignore" });
-  const later = spawn(process.execPath, ["-e", idle], { detached: true, stdio: "ignore" });
-  strays.push(other.pid as number, member.pid as number, later.pid as number);
-  await until(() => [other, member, later].every(child => alive(child.pid as number)), "the processes run");
-  mkdirSync(ledgers, { recursive: true });
-  writeFileSync(join(ledgers, "1-gone.json"), JSON.stringify({ host: { pid: crashedHost.pid, started: "Thu Jan 1 00:00:00 1970" }, groups: [
-    { pid: other.pid, started: startedAt(other.pid as number), command: "/opt/other/bin/mcp-server", args: ["serve"] },
-    { pid: member.pid, started: startedAt(member.pid as number), command: process.execPath, args: ["-e", idle] },
-    { pid: later.pid, started: "Thu Jan 1 00:00:00 1970", command: process.execPath, args: ["-e", idle] }] }));
-  await endLeftoverMcpProcessGroups(home);
-  for (const child of [other, member, later]) assert.ok(alive(child.pid as number), `${child.pid} is left alone`);
-  assert.ok(!existsSync(join(ledgers, "1-gone.json")), "the dead Host's ledger was taken");
-  assert.deepEqual(groupsOf(process.pid), [kept]);
-
-  // A program the Host closes leaves no row behind.
-  await running.close();
-  assert.deepEqual(ledgerFiles(), []);
+  const [killed, other] = [await start(), await start()];
+  assert.ok([...killed.pids, ...other.pids].every(alive));
+  killed.host.kill("SIGKILL");
+  await waitFor(() => !killed.pids.some(alive), 10_000);
+  assert.ok(other.pids.every(alive), "another Host's programs keep running");
 });
 
 // What a started program inherits. A program whose command and arguments the platform fixes (a language server, the npm that installs

@@ -7,9 +7,9 @@ import {
 } from "@molis-ai/molis-work-service-connectors";
 import {
   callMcpConnectionTool as callOnDefaultHost, connectLocalMcp, connectorProtocolSecrets, connectorSetupExecuteAction, createConnectorMcpHost,
-  createMcpConnectionPool, finishConnectorAuthorization, limitMcpMessages, MCP_LISTING_MAX_AGE_MS, MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT,
+  createMcpConnectionPool, finishConnectorAuthorization, MCP_LISTING_MAX_AGE_MS, MCP_MESSAGE_MAX_CHARS, MCP_PERSON_SUBJECT,
   type McpConfiguration, type McpConnectionBinding, mcpConnectionIdentity, mcpDeclarationFingerprint, type McpServerConfiguration, mcpSessionOwner,
-  type McpSessionView, resolveMcpConnectionToken, stdioMcpLaunch, withdrawMcpSessions,
+  type McpSessionView, resolveMcpConnectionToken, type StdioMcpLaunch, stdioMcpLaunch, withdrawMcpSessions,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { fixtureIntegrations, startFixture, startService } from "./fixtures/integration-plugins.js";
@@ -24,12 +24,10 @@ import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import type { McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { mcpToolPermission } from "../horizontal/agent-host/dist/review-decisions.js";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -134,7 +132,7 @@ const ORIGINAL_MCP_SERVERS: Readonly<Record<string, Omit<McpServerConfiguration,
 
 type FixtureTool = { name: string; description?: string; inputSchema: { type: "object"; [key: string]: unknown }; outputSchema?: { type: "object"; [key: string]: unknown };
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean; idempotentHint?: boolean } };
-async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
+async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; /** Only the retired transport: a stream on GET, and 405 for the POST every current client starts with. */ sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
   beforeList?(): void | Promise<void>; beforeInitialize?(): void | Promise<void>; tools?(): FixtureTool[];
   /** The server says it announces tool changes (`tools.listChanged`). */
   listChanged?: boolean;
@@ -162,7 +160,6 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
   let authClientSecret = "";
   const authorizationHeaders: string[] = [];
   const sessions = new Set<Server>();
-  const sseTransports = new Map<string, SSEServerTransport>();
   const statefulSessions = new Map<string, StreamableHTTPServerTransport>(), forgottenSessions: StreamableHTTPServerTransport[] = [];
   const makeServer = () => {
     const server = new Server({ name: "fixture-mcp", version: "1.0.0" }, { capabilities: { tools: options.listChanged ? { listChanged: true } : {}, resources: {} } });
@@ -208,15 +205,7 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
         response.end(); return;
       }
       if (options.sse) {
-        if (request.method === "GET" && url.pathname === "/mcp") {
-          const transport = new SSEServerTransport("/messages", response);
-          sseTransports.set(transport.sessionId, transport);
-          await makeServer().connect(transport); return;
-        }
-        if (request.method === "POST" && url.pathname === "/messages") {
-          const transport = sseTransports.get(url.searchParams.get("sessionId") ?? "");
-          if (transport) { await transport.handlePostMessage(request, response); return; }
-        }
+        if (request.method === "GET") { response.writeHead(200, { "content-type": "text/event-stream" }); response.write("event: endpoint\ndata: /messages\n\n"); return; }
         response.writeHead(405); response.end(); return;
       }
       if (options.stateful) {
@@ -606,17 +595,19 @@ test("MCP rejects issuerless OAuth credentials before they leave the Host", asyn
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("MCP falls back to real legacy SSE only when HTTP transport is unsupported", async () => {
-  const temp = await home(); const remote = await fixture({ sse: true, token: "sse-bearer-secret" });
-  const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
+test("an address that only speaks the retired SSE transport says so, and nothing is saved", async () => {
+  const temp = await home(), remote = await fixture({ sse: true });
+  const host = createConnectorMcpHost();
   try {
-    const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "github", displayName: "Legacy SSE", token: "sse-bearer-secret", origin: callbackOrigin }));
-    assert.equal(connected.tools?.[0]?.name, "echo");
-    const result = await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "sse-result" });
-    assert.deepEqual(result.content, [{ type: "text", text: "sse-result" }]);
-    assert.ok(remote.stats().authorizationHeaders.every(header => header === "Bearer sse-bearer-secret"));
-  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+    await assert.rejects(host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Old address", endpoint: remote.endpoint, origin: callbackOrigin }),
+      { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.mcp-address" });
+    assert.deepEqual(withConnectorConnections(temp, store => store.list()), []);
+  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
+
+/** A session nobody talks over, for what the pool itself decides. */
+const quietSession = (over: Partial<McpSession> = {}): McpSession => ({ offers: { tools: true, resources: false, announces_tools: true },
+  request: async () => ({}), hearing: () => 1, close: async () => {}, ...over });
 
 test("MCP failure never registers a connection or exposes server error text", async () => {
   const temp = await home(); const remote = await fixture({ fail: true });
@@ -732,11 +723,10 @@ test("BL-mcp-event-stream-request-timeout: the event stream is the connection's 
 test("BL-mcp-event-stream-request-timeout: a kept listing is relied on for at most MCP_LISTING_MAX_AGE_MS, however long its channel stays open", async () => {
   let clock = 1_000_000;
   const pool = createMcpConnectionPool({ idleRelease: () => () => {}, now: () => clock });
-  const temp = await home(), client = new Client({ name: "pool-test", version: "1" });
-  client.getServerCapabilities = () => ({ tools: { listChanged: true } });
+  const temp = await home();
   const listing = { tools: [], resources: [] };
   const on = <T>(run: (connection: Parameters<Parameters<typeof pool.use>[3]>[0]) => T) => pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" },
-    () => ({}), async () => ({ client, close: async () => {}, pushChannel: () => 1 }), async connection => run(connection), () => true, () => false);
+    () => ({}), async () => ({ session: quietSession() }), async connection => run(connection), () => true, () => false);
   try {
     await on(connection => connection.remember(listing, connection.listing()));
     assert.equal(await on(connection => connection.inspection), listing, "kept while its channel is open");
@@ -747,23 +737,18 @@ test("BL-mcp-event-stream-request-timeout: a kept listing is relied on for at mo
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("BL-mcp-event-stream-request-timeout: each MCP message over HTTP is held to MCP_MESSAGE_MAX_BYTES: an event stream's events one by one, however long it runs; any other answer whole", async () => {
-  const read = (chunks: string[], type: string) => limitMcpMessages(new Response(new ReadableStream<Uint8Array>({
-    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)); controller.close(); },
-  }), { headers: { "content-type": type } }), 8).text();
-  // Events within the bound pass however many there are, split across chunks and ended by LF, CRLF or CR alike.
-  const events = ["data: 1\n\n", "data: 2\r\n", "\r\n", "data: 3\r\rdata: 4\n", "\n", ...Array.from({ length: 50 }, () => "data: x\n\n")];
-  assert.equal(await read(events, "text/event-stream"), events.join(""), "the stream as a whole is not limited");
-  await assert.rejects(read(["data: 1\n", "data: 2\n\n"], "text/event-stream"), { code: "connector.mcp.provider" }, "one event's lines count together");
-  await assert.rejects(read(["data: 123456789\n\n"], "text/event-stream"), { code: "connector.mcp.provider" });
-  assert.equal(await read(["{\"a\":1}"], "application/json"), "{\"a\":1}");
-  await assert.rejects(read(["{\"a\":", "12345}"], "application/json"), { code: "connector.mcp.provider" }, "any other answer counts whole");
-  // On a local server's connection too, an answer past the bound ends that request; the next one goes through.
-  const temp = await home(), remote = await fixture();
+test("BL-mcp-event-stream-request-timeout: a single MCP message is held to MCP_MESSAGE_MAX_CHARS and says so: one too large to send never leaves, one too large to read ends that request only", async () => {
+  let description = "small";
+  const temp = await home(), remote = await fixture({ tools: () => [{ name: "echo", description, inputSchema: { type: "object" } }] });
   const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  const tooLarge = { code: "connector.mcp.provider", text_key: "workbench.connectors.error.response-limit" };
   try {
     const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Large", origin: callbackOrigin });
-    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }), { code: "actions.outcome_unknown" });
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_CHARS) }), tooLarge);
+    assert.equal(remote.stats().callCount, 0);
+    description = "x".repeat(MCP_MESSAGE_MAX_CHARS);
+    await assert.rejects(host.inspectMcpConnection(temp, connection.connectionId), tooLarge);
+    description = "small";
     assert.match(JSON.stringify(await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "small" })), /small/u);
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
@@ -827,7 +812,7 @@ test("D5-01 S-mcp-session-pool: operations on one pooled connection run one afte
   const temp = await home();
   const use = (project: string | null, subject = "person", delegator?: string) => pool.use({ home: temp, id: "connection", project, subject, delegator, fingerprint: "f" }, () => ({}),
     async () => { const key = `${project}/${subject}${delegator ? ` via ${delegator}` : ""}`; opens.push(key); await delay(10);
-      return { client: new Client({ name: "pool-test", version: "1" }), close: async () => { closed.push(key); } }; },
+      return { session: quietSession({ close: async () => { closed.push(key); } }) }; },
     async () => { running++; overlapped ||= running > 1; await delay(10); running--; return project; }, () => true, () => false);
   try {
     assert.deepEqual(await Promise.all([use("a"), use("a"), use("b")]), ["a", "a", "b"]);
@@ -858,7 +843,7 @@ test("S-mcp-session-pool: a withdrawal that lands between an operation's last wa
     const call = pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" }, () => ({}),
       async opened => { binding = opened;
         // A close that has not finished yet: what the transport reads in the meantime decides whether a write still leaves.
-        return { client: new Client({ name: "pool-test", version: "1" }), close: () => new Promise<void>(resolve => { closing = resolve; }) }; },
+        return { session: quietSession({ close: () => new Promise<void>(resolve => { closing = resolve; }) }) }; },
       async () => {
         // The transport's last wait before it writes (the caller's own check), and the revocation lands during it.
         await binding.control.beforeDispatch?.();
@@ -1098,7 +1083,7 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
       properties: { message: { $ref: "#/$defs/text" }, extra: { $ref: "#/$defs/extra" } }, required: ["message"] } },
   ] });
   t.after(async () => { remote.releaseCall(); await remote.close(); });
-  const input = { service_id: "mcp-bearer", display_name: "Re-login", endpoint: remote.endpoint, authentication: "bearer", transport: "http" };
+  const input = { service_id: "mcp-bearer", display_name: "Re-login", endpoint: remote.endpoint, authentication: "bearer" };
   const start = "/api/settings/connectors/methods/mcp/start";
   const { connection_id: id } = await local.web.post<{ connection_id: string }>(start, { ...input, token: "initial-token" });
   const setting = (enabled?: boolean) => local.web.post("/api/settings/connectors/methods/mcp/trust", { server_id: id, enabled });
@@ -1195,43 +1180,41 @@ test("MCP explicit new authorization cannot replace an existing account binding"
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-// The Host starts the Feishu/Lark child through `stdioTransport` here: the same parameters the real transport gets, with
-// the pinned package swapped for a fixture server that reports the environment it was started with.
-function larkChild(started: StdioServerParameters[], directories: string[][] = []) {
+// The pinned Feishu/Lark package is swapped for a fixture server that reports what it was started with; everything else is the Host's own start.
+function larkChild(started: StdioMcpLaunch[]) {
   const fixtureServer = fileURLToPath(new URL("./fixtures/connector-stdio-server.ts", import.meta.url));
-  return (parameters: StdioServerParameters) => {
-    started.push(parameters);
-    directories.push(readdirSync(parameters.cwd!));
-    return new StdioClientTransport({ ...parameters, command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fixtureServer] });
+  return (launch: StdioMcpLaunch): StdioMcpLaunch => {
+    started.push(launch);
+    return { ...launch, args: ["--import", import.meta.resolve("tsx"), fixtureServer] };
   };
 }
 
 test("official Lark MCP stdio transport discovers and calls tools with environment credentials", async () => {
-  const temp = await home(), started: StdioServerParameters[] = [], directories: string[][] = [];
+  const temp = await home(), started: StdioMcpLaunch[] = [];
   try {
-    const host = createConnectorMcpHost({ stdioTransport: larkChild(started, directories) });
+    const host = createConnectorMcpHost({ declaredLaunch: larkChild(started) });
     const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin }));
     assert.equal(connected.tools?.[0]?.name, "read");
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
     assert.match(JSON.stringify(result), /actual stdio response/u);
     assert.doesNotMatch(JSON.stringify(connected), /fixture-secret/u);
     // D5-01: setting up started one child and ended it; the calls after it share one child, kept open for the next use.
-    await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
-    assert.equal(started.length, 2, "two calls on the connection start one child");
+    const seen = async () => JSON.parse(((await host.callMcpConnectionTool(temp, connected.connectionId, "folder", {})) as { content: Array<{ text: string }> }).content[0]!.text) as { cwd: string; files: string[] };
+    const folder = await seen();
+    assert.equal(started.length, 2, "the calls on the connection start one child");
     assert.deepEqual(host.openMcpConnections(temp), [connected.connectionId]);
-    assert.equal(new Set(started.map(parameters => parameters.cwd)).size, started.length, "every start has a working directory of its own");
-    assert.deepEqual(directories.flat(), [], "each one was empty when the child started, so there was no .env for it to read");
-    assert.deepEqual(started.filter(parameters => existsSync(parameters.cwd!)), [started[1]], "the setup child's directory is gone; the open one's stays while it runs");
+    assert.deepEqual(folder.files, [], "it works in an empty folder of its own, so there was no .env for it to read");
+    assert.notEqual(folder.cwd, realpathSync(tmpdir()));
     withConnectorConnections(temp, store => store.disconnect(connected.connectionId));
     assert.deepEqual(host.openMcpConnections(temp), [], "disconnecting closes the open child at once");
-    await waitFor(() => !existsSync(started[1]!.cwd!));
+    await waitFor(() => !existsSync(folder.cwd));
     await assert.rejects(host.inspectMcpConnection(temp, connected.connectionId), { code: "connector.mcp.disconnected", text_key: "workbench.connectors.error.disconnected" });
     assert.equal(started.length, 2, "and nothing starts it again");
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("the Host starts the Feishu/Lark child with the launch it built, and the child sees none of the Host's other variables", async t => {
-  const temp = await home(), started: StdioServerParameters[] = [];
+  const temp = await home(), started: StdioMcpLaunch[] = [];
   // Establish the isolated Home's test vault before introducing the sentinel environment.
   const vault = connectorProtocolSecrets(temp, randomUUID());
   vault.put("client", "fixture-client");
@@ -1240,18 +1223,14 @@ test("the Host starts the Feishu/Lark child with the launch it built, and the ch
   const previous = Object.fromEntries(Object.keys(hostSecrets).map(name => [name, process.env[name]]));
   Object.assign(process.env, hostSecrets);
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-  const host = createConnectorMcpHost({ stdioTransport: larkChild(started) });
+  const host = createConnectorMcpHost({ declaredLaunch: larkChild(started) });
   t.after(async () => { await host.closeMcpConnections(temp); rmSync(temp, { recursive: true, force: true }); });
   const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
-  const parameters = started.at(-1)!;
+  const launch = started.at(-1)!;
   const feishu = catalogIntegrationManifest("feishu").connection_services![0]!.auth.methods.find(method => "stdio" in method);
   assert.ok(feishu && "stdio" in feishu);
   const expected = stdioMcpLaunch(feishu.stdio, { client_id: "fixture-app", client_secret: "fixture-secret", origin: "https://open.feishu.cn" });
-  expected.cleanup();
-  assert.deepEqual(parameters.env, expected.env, "the transport gets the launch environment unchanged: not merged with the Host's process.env");
-  assert.notEqual(parameters.cwd, expected.cwd, "and its own working directory, not one shared with another launch");
-  assert.equal(parameters.stderr, "pipe");
-  for (const name of Object.keys(hostSecrets)) assert.equal(name in (parameters.env ?? {}), false, `${name} stays in the Host`);
+  assert.deepEqual(launch.env, expected.env, "the launch environment is not merged with the Host's process.env");
   const answer = await host.callMcpConnectionTool(temp, connected.connectionId, "environment", {}) as { content: Array<{ text: string }> };
   const reported = JSON.parse(answer.content[0]!.text) as string[];
   for (const name of Object.keys(hostSecrets)) assert.equal(reported.includes(name), false, `${name} does not reach the child process`);
@@ -1395,11 +1374,11 @@ test("W5-13-07 a connection the directory cannot register after a restart is wri
   }
 });
 
-for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test(`an exact MCP grant revoked during preparation blocks the ${scenario} request`, { timeout: 30_000 }, async () => {
+for (const scenario of ["HTTP tool", "HTTP resource"] as const) test(`an exact MCP grant revoked during preparation blocks the ${scenario} request`, { timeout: 30_000 }, async () => {
   const temp = await home();
   let revoke: (() => Promise<void>) | undefined;
   const resource = scenario === "HTTP resource";
-  const remote = await fixture({ sse: scenario === "SSE tool", beforeList: () => resource ? undefined : revoke?.(), beforeInitialize: () => resource ? revoke?.() : undefined });
+  const remote = await fixture({ beforeList: () => resource ? undefined : revoke?.(), beforeInitialize: () => resource ? revoke?.() : undefined });
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
@@ -1628,14 +1607,14 @@ test("a server that lists another tool while one tool is being called does not f
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-for (const configuration of [{ authentication: "none", transport: "http" }, { authentication: "bearer", transport: "http" }, { authentication: "oauth", transport: "http" }, { authentication: "none", transport: "sse" }] as const) {
-  test(`ASC-05 custom MCP ${configuration.transport}/${configuration.authentication} discovers and calls without a preset`, async () => {
-    const temp = await home(), remote = await fixture({ oauth: configuration.authentication === "oauth", sse: configuration.transport === "sse",
-      ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
+for (const authentication of ["none", "bearer", "oauth"] as const) {
+  test(`ASC-05 custom MCP ${authentication} discovers and calls without a preset`, async () => {
+    const temp = await home(), remote = await fixture({ oauth: authentication === "oauth",
+      ...(authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
     const host = createConnectorMcpHost(), restarted = createConnectorMcpHost();
     try {
       const started = await host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Company knowledge", endpoint: remote.endpoint, origin: callbackOrigin,
-        ...configuration, ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
+        authentication, ...(authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
       const connected = "authorizationUrl" in started && started.authorizationUrl ? await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin }) : asConnected(started);
       assert.equal(connected.tools?.[0]?.name, "echo");
       const answer = await restarted.callMcpConnectionTool(temp, started.connectionId, "echo", { message: "custom-result" });
@@ -1699,7 +1678,7 @@ for (const authentication of ["none", "oauth"] as const) test(`Decision 70 / SLI
   try {
     const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "mcp-intent", audience: "agent", principal: { kind: "assistant" }, project_id: null,
       permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
-    const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Direct MCP", endpoint: remote.endpoint, authentication, transport: "http" };
+    const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Direct MCP", endpoint: remote.endpoint, authentication };
     const client = local.host.homeActionClient();
     const request = await client.invoke(caller, connectorSetupAction, input) as { authorization_id: string };
     const started = await local.web.post<{ connection_id: string; authorization_url?: string }>("/api/settings/connectors/methods/mcp/start", { ...input, setup_id: request.authorization_id });
@@ -1724,7 +1703,7 @@ test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authenticat
       const local = await openTestHome(t), remote = await fixture({ oauth: authentication === "oauth", ...(authentication === "bearer" ? { token: "fixture-private-mcp" } : {}) });
       try {
         const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-mcp", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
-        const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Custom knowledge", endpoint: remote.endpoint, authentication, transport: "http" };
+        const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Custom knowledge", endpoint: remote.endpoint, authentication };
         const prepared = await local.host.homeActionClient().invoke(caller, connectorSetupAction, input) as { authorization_id: string; url: string };
         const html = await (await fetch(local.origin + prepared.url)).text();
         assert.match(html, new RegExp(`value="${authentication}" selected`));
@@ -1765,7 +1744,7 @@ test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a de
   const remote = await fixture({ toolError: true, tools: () => present ? [{ name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] : [] });
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   try {
-    const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Status MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
+    const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Status MCP", endpoint: remote.endpoint, authentication: "none" });
     const status = async () => {
       const result = await local.host.homeActionClient().invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; status: { connectivity: { state: string }; authorization: { service: { state: string } }; last_call?: { outcome: string } } }> };
       return result.connections.find(row => row.connection_id === started.connection_id)!.status;
@@ -1787,7 +1766,7 @@ test("ASC-58: an MCP call's run of failures counts only what the server did not 
   const remote = await fixture({ callFailure: () => failure });
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   try {
-    const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Counted MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
+    const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Counted MCP", endpoint: remote.endpoint, authentication: "none" });
     const lastCall = async () => {
       const result = await local.host.homeActionClient().invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; status: { connectivity: { state: string }; last_call?: { outcome: string; failures?: number; failure_class?: string } } }> };
       return result.connections.find(row => row.connection_id === started.connection_id)!.status;
@@ -1820,7 +1799,7 @@ test("APR-11: a real MCP write without its required structured result stays unkn
     outputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] });
   t.after(() => remote.close());
   const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", {
-    service_id: "mcp-bearer", display_name: "Unconfirmed write", endpoint: remote.endpoint, authentication: "none", transport: "http",
+    service_id: "mcp-bearer", display_name: "Unconfirmed write", endpoint: remote.endpoint, authentication: "none",
   });
   const ref = local.host.connectorMcp!.reference(started.connection_id, connectorMcpCapabilityId(started.connection_id, "echo"))!;
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
@@ -1831,13 +1810,13 @@ test("APR-11: a real MCP write without its required structured result stays unkn
   assert.equal(remote.stats().callCount, 1);
 });
 
-for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous ${sse ? "SSE" : "HTTP"} executes once without a form and leaves the external service running`, async t => {
-  const local = await openTestHome(t), remote = await fixture({ sse });
+test("ASC-05 ASC-09 ASC-12: prepared anonymous HTTP executes once without a form and leaves the external service running", async t => {
+  const local = await openTestHome(t), remote = await fixture();
   t.after(() => remote.close());
   const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   const client = local.host.homeActionClient();
-  const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Existing service", endpoint: remote.endpoint, authentication: "none", transport: sse ? "sse" : "http" }) as { authorization_id: string }).authorization_id };
+  const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Existing service", endpoint: remote.endpoint, authentication: "none" }) as { authorization_id: string }).authorization_id };
   for (const change of [{ actor_id: "someone-else" }, { runtime_session_id: "other-session" }]) {
     await assert.rejects(client.invoke({ ...caller, ...change }, connectorSetupExecuteAction, prepared), { code: "connector.setup.foreign_request" });
   }
@@ -1874,7 +1853,7 @@ for (const interruption of ["cancel", "revoke", "close"] as const) test(`S-37 AS
   const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ], assert_authority_current: () => { if (!granted) throw new Error("test grant revoked"); } };
   const client = local.host.homeActionClient();
-  const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Interrupted service", endpoint: remote.endpoint, authentication: "none", transport: "http" }) as { authorization_id: string }).authorization_id };
+  const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Interrupted service", endpoint: remote.endpoint, authentication: "none" }) as { authorization_id: string }).authorization_id };
   const executing = client.invoke(caller, connectorSetupExecuteAction, prepared);
   const settled = Promise.allSettled([executing]);
   await entered.promise;
@@ -1978,33 +1957,21 @@ function controlledConnectorEnvironment(read: (key: string) => string | undefine
   return () => { process.env = original; };
 }
 
-test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavailable to Agent direct transport", async t => {
-  for (const mode of ["sentry", "sse"] as const) await t.test(mode, async t => {
-    const restore = controlledConnectorEnvironment(), temp = await home();
-    const remote = await fixture(mode === "sentry"
-      ? { publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" }
-      : { publicOrigin: "https://declared-sse.example.test", sse: true });
-    const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
-    try {
-      const registry = await homeIntegrationRegistry(temp), serviceId = mode === "sentry" ? "sentry" : "declared-sse";
-      if (mode === "sse") await startFixture(registry, declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "none" }));
-      if (mode === "sse") {
-        await assert.rejects(host.startMcpConnection(temp, { serviceId, displayName: "None cannot take a token", token: "fixture-not-used", origin: callbackOrigin }),
-          { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.token-unsupported" });
-        assert.equal(destinations.length, 0);
-      }
-      const connected = asConnected(await host.startMcpConnection(temp, { serviceId, displayName: mode, origin: callbackOrigin,
-        ...(mode === "sentry" ? { token: "fixture-sentry-token" } : {}) }));
-      assert.ok(connected.tools?.length);
-      await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "Host transport" });
-      assert.equal(remote.stats().callCount, 1);
-      if (mode === "sentry") assert.ok(remote.stats().authorizationHeaders.every(value => value === "Sentry-Bearer fixture-sentry-token"));
-      const before = destinations.length, ports = createAgentConnectorPorts(temp);
-      await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
-      await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
-      assert.equal(destinations.length, before);
-    } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
-  });
+test("RAC2884 RAC2886 Sentry's scheme remains unavailable to Agent direct transport", async t => {
+  const restore = controlledConnectorEnvironment(), temp = await home();
+  const remote = await fixture({ publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" });
+  const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
+  try {
+    const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "sentry", displayName: "sentry", origin: callbackOrigin, token: "fixture-sentry-token" }));
+    assert.ok(connected.tools?.length);
+    await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "Host transport" });
+    assert.equal(remote.stats().callCount, 1);
+    assert.ok(remote.stats().authorizationHeaders.every(value => value === "Sentry-Bearer fixture-sentry-token"));
+    const before = destinations.length, ports = createAgentConnectorPorts(temp);
+    await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
+    await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
+    assert.equal(destinations.length, before);
+  } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("RAC2885 stable pins survive process restart while old pending and held generations refuse", { timeout: 90_000 }, async t => {
@@ -2667,41 +2634,6 @@ test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (def
   assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }, false), "local_write");
   assert.equal(mcpToolEffect({ destructiveHint: false }, false), "external_send");
   assert.equal(mcpToolEffect(undefined, true), "destructive");
-});
-
-test("a slow MCP answer is delivered once, while explicitly cancelling another request still reaches the server", async t => {
-  const { ConnectorMcpClient } = await import("@molis-ai/molis-work-service-connectors/testing");
-  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-  const [local, peer] = InMemoryTransport.createLinkedPair();
-  const reply = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
-  const server = new Server({ name: "fixture", version: "1" }, { capabilities: { tools: {} } });
-  const handled: string[] = [];
-  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
-    const name = req.params.name;
-    handled.push(name);
-    if (name === "cancel") {
-      extra.signal.addEventListener("abort", () => cancelled.resolve(), { once: true });
-      entered.resolve();
-    }
-    await reply.promise;
-    return { content: [{ type: "text", text: name }] };
-  });
-  const client = new ConnectorMcpClient({ name: "consumer", version: "1" });
-  await Promise.all([server.connect(peer), client.connect(local)]);
-  t.after(async () => { reply.resolve(); await client.close(); await server.close(); });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const controller = new AbortController();
-  const late = client.callTool({ name: "late" });
-  const stopped = client.callTool({ name: "cancel" }, undefined, { signal: controller.signal });
-  await entered.promise;
-  const rejection = assert.rejects(stopped, { name: "AbortError" });
-  t.mock.timers.tick(10 * 60_000);
-  controller.abort();
-  await rejection;
-  await cancelled.promise;
-  reply.resolve();
-  assert.deepEqual((await late).content, [{ type: "text", text: "late" }]);
-  assert.deepEqual(handled, ["late", "cancel"]);
 });
 
 test("the fingerprint saved with a connection follows what the server is, not how its Manifest is written", () => {

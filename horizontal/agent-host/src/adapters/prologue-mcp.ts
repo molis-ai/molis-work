@@ -17,6 +17,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { type HeldMcpTool, type McpTransport, cancelledFromSignal, canonicalEndpoint, configurations, type HostMcpConnection, type McpControl, type McpFailure, mcpConnectionId, mcpFailure, mcpText, mcpToolVersion, operationControl, sameOwner, saveConfiguration, type SaveMcpConnection, type Saved, sdkDispatchControl } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
+import { runnerCaches } from "./mcp-client.js";
 
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
@@ -82,6 +83,8 @@ interface McpLibraryOptions {
   saveConnection?: SaveMcpConnection;
   directoryAuthorized?: (projectId: string, directory: string) => Promise<boolean>;
   holdDirectory?: (projectId: string, directory: string) => Promise<(ReviewDecisionControl & { identity: string }) | undefined>;
+  /** The folder kept for a server's program, where a runner such as `npx` puts what it downloads. */
+  programFolder?: (serverId: string) => Promise<string>;
   credentialRefFor?: (ref: string, control?: McpControl) => Promise<ExactRef<"credential">>;
 }
 type Held = { saved: Saved; version: number };
@@ -173,6 +176,7 @@ interface McpState {
   held(owner: AgentSkillOwner, id: string): Promise<Held>;
   assertDirectory(saved: Saved): Promise<void>;
   holdDirectory(saved: Saved): Promise<ReviewDecisionControl & { identity?: string }>;
+  programFolder: McpLibraryOptions["programFolder"];
   resolveHost(saved: Saved, control?: McpControl): ReturnType<typeof resolveHostCredential>;
   withDispatchGuard: McpLibraryOptions["withDispatchGuard"];
   requestGuard: McpLibraryOptions["requestGuard"];
@@ -210,11 +214,13 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     await dispatch.beforeEffect();
     dispatch.assertCurrent();
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
-    const identity = projectIdentity(saved, control.identity);
+    const identity = projectIdentity(saved, control.identity), folder = await state.programFolder?.(id);
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
     await connectTransport(state, saved, transport, abort.signal, dispatch,
       ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "stdio", rootRef: root.ref,
         executable: saved.executable!, argv: saved.argv!, cwd: ".", requestTimeoutMs: saved.idle_timeout_ms, guard,
+        // Isolated to its project like a command, with the network a server needs. Its tools still follow the conversation's own network switch.
+        program: { network: "open", ...(folder ? { directory: folder, env: runnerCaches(folder) } : {}) },
       } }));
   } else {
     if (saved.credential_ref) throw agentErrors.mcp_refused("MCP credentials were not persisted", { key: "workbench.agent-host.error.service-auth-missing" });
@@ -455,7 +461,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => { await assertDirectory(saved); assertCurrent(); } };
   };
-  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
+  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard, programFolder: options.programFolder,
     requestGuard: options.requestGuard, refreshSelected };
   type ReconnectParticipant = {
     readonly signal?: AbortSignal;

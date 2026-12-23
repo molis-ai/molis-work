@@ -1,114 +1,37 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { PassThrough } from "node:stream";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { type StdioServerParameters, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { safeParse, type AnySchema, type SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
-import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import {
-  ErrorCode,
-  type JSONRPCMessage,
-  McpError,
-  type RequestId,
-  isJSONRPCErrorResponse,
-  isJSONRPCRequest,
-  isJSONRPCResultResponse,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ListResourcesResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
+import { McpClientError, type McpLocalProgram, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { connectorHost } from "./connector-host.js";
 import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
-import { forgetMcpProcessGroup, rememberMcpProcessGroup } from "./mcp-process-groups.js";
 import { activateConnectorConnection, type ConnectorActivation, type ConnectorSetupPlan, startConnectorSetupSubmission } from "./oauth-authorization.js";
-import type { StdioMcpLaunch } from "./stdio-mcp-launch.js";
 import type { ConnectorProtocolConfiguration } from "./store-connections.js";
 import { connectorProtocolSecrets, type LocalMcpSetupInput, withConnectorConnections, withConnectorRequest } from "./store-lifecycle.js";
-
-// ---------------------------------------------------------------------------
-// ConnectorMcpClient (unbounded ordinary request/reply over public Transport)
-// ---------------------------------------------------------------------------
-
-type Pending = { answer(message: JSONRPCMessage): void; reject(error: Error): void };
-
-/**
- * The SDK always arms a cancellation timer in Protocol.request. For ordinary request/reply exchanges,
- * use its public transport directly and validate the reply with the schema supplied by Client.
- */
-export class ConnectorMcpClient extends Client {
-  readonly #pending = new Map<RequestId, Pending>();
-
-  override connect(transport: Transport, options?: RequestOptions): Promise<void> {
-    const bridge: Transport = {
-      start: () => transport.start(), send: (message, extra) => transport.send(message, extra), close: () => transport.close(),
-      get sessionId() { return transport.sessionId; },
-      setProtocolVersion: version => transport.setProtocolVersion?.(version),
-    };
-    const received = transport.onmessage, closed = transport.onclose, failed = transport.onerror;
-    transport.onmessage = (message, extra) => {
-      received?.(message, extra);
-      const pending = (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) && message.id !== undefined && this.#pending.get(message.id);
-      if (pending) pending.answer(message);
-      else bridge.onmessage?.(message, extra);
-    };
-    transport.onclose = () => {
-      closed?.();
-      for (const pending of this.#pending.values()) pending.reject(McpError.fromError(ErrorCode.ConnectionClosed, "Connection closed"));
-      bridge.onclose?.();
-    };
-    transport.onerror = error => { failed?.(error); bridge.onerror?.(error); };
-    return super.connect(bridge, options);
-  }
-
-  override async request<T extends AnySchema>(request: Parameters<Client["request"]>[0], schema: T, options?: RequestOptions): Promise<SchemaOutput<T>> {
-    if (Object.keys(options ?? {}).some(key => key !== "signal")) return super.request(request, schema, options);
-    const transport = this.transport, signal = options?.signal;
-    if (!transport) return Promise.reject(McpError.fromError(ErrorCode.ConnectionClosed, "Connection closed"));
-    signal?.throwIfAborted();
-    const id = randomUUID();
-    return new Promise<SchemaOutput<T>>((resolve, reject) => {
-      const clear = () => { this.#pending.delete(id); signal?.removeEventListener("abort", cancel); };
-      const cancel = () => {
-        clear();
-        reject(signal?.reason);
-        void this.notification({ method: "notifications/cancelled", params: { requestId: id } }).catch(() => {});
-      };
-      this.#pending.set(id, {
-        answer: message => {
-          clear();
-          if (isJSONRPCErrorResponse(message)) {
-            reject(McpError.fromError(message.error.code, "MCP request failed", message.error.data));
-          } else if (isJSONRPCResultResponse(message)) {
-            try {
-              const result = safeParse(schema, message.result);
-              if (result.success) resolve(result.data);
-              else reject(result.error);
-            } catch (error) { reject(error); }
-          }
-        },
-        reject: error => { clear(); reject(error); },
-      });
-      signal?.addEventListener("abort", cancel, { once: true });
-      // R8: MCP's JSON-RPC wire version.
-      try { void transport.send({ ...request, jsonrpc: "2.0", id }).catch(error => { clear(); reject(error); }); }
-      catch (error) { clear(); reject(error); }
-    });
-  }
-}
 
 // ---------------------------------------------------------------------------
 // MCP tool/resource inspection
 // ---------------------------------------------------------------------------
 
-type Tools = Awaited<ReturnType<Client["listTools"]>>["tools"];
-type Resources = Awaited<ReturnType<Client["listResources"]>>["resources"];
+/** R8 / L5-16: the longest single message of a server, held whole in Host memory by the MCP client. */
+export const MCP_MESSAGE_MAX_CHARS = 16 * 1024 * 1024;
+
+type Tools = SchemaOutput<typeof ListToolsResultSchema>["tools"];
+type Resources = SchemaOutput<typeof ListResourcesResultSchema>["resources"];
 export type McpInspection = { tools: Tools; resources: Resources };
+
+/** An answer that is not what MCP says it should be. The session itself is sound. */
+export class UnusableMcpResult extends Error {}
+
+export function mcpResult<T extends AnySchema>(schema: T, value: unknown): SchemaOutput<T> {
+  const parsed = safeParse(schema, value);
+  if (!parsed.success) throw new UnusableMcpResult("MCP result does not have the shape the protocol gives it");
+  return parsed.data;
+}
 
 async function collectMcpPages<T>(fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>, message: string): Promise<T[]> {
   const collected: T[] = [];
@@ -125,113 +48,37 @@ async function collectMcpPages<T>(fetchPage: (cursor?: string) => Promise<{ item
 }
 
 /** `attempt.answered` hears of every page read, so a wait for each answer starts again. */
-export async function inspectMcpClient(client: Client, attempt: { readonly signal?: AbortSignal; answered?(): void } = {}): Promise<McpInspection> {
-  const capabilities = client.getServerCapabilities(), { signal } = attempt;
-  const tools = capabilities?.tools
-    ? await collectMcpPages(async cursor => { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); attempt.answered?.(); return { items: page.tools, nextCursor: page.nextCursor }; }, "Repeated MCP tool cursor")
-    : [];
-  const resources = capabilities?.resources
-    ? await collectMcpPages(async cursor => { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); attempt.answered?.(); return { items: page.resources, nextCursor: page.nextCursor }; }, "Repeated MCP resource cursor")
-    : [];
+export async function inspectMcpSession(session: McpSession, attempt: { readonly signal?: AbortSignal; answered?(): void } = {}): Promise<McpInspection> {
+  const page = async <T extends AnySchema>(method: string, schema: T, cursor?: string) => {
+    const result = mcpResult(schema, await session.request(method, cursor ? { cursor } : {}, { signal: attempt.signal }));
+    attempt.answered?.();
+    return result;
+  };
+  const tools = session.offers.tools ? await collectMcpPages(async cursor => {
+    const listed = await page("tools/list", ListToolsResultSchema, cursor);
+    return { items: listed.tools, nextCursor: listed.nextCursor };
+  }, "Repeated MCP tool cursor") : [];
+  const resources = session.offers.resources ? await collectMcpPages(async cursor => {
+    const listed = await page("resources/list", ListResourcesResultSchema, cursor);
+    return { items: listed.resources, nextCursor: listed.nextCursor };
+  }, "Repeated MCP resource cursor") : [];
   return { tools, resources };
-}
-
-// ---------------------------------------------------------------------------
-// Process-group stdio transport (C-06, C-09)
-// ---------------------------------------------------------------------------
-
-const STDIO_GRACE_MS = 2_000;
-
-/** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
-export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"]("Disallowed startup environment variable", { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } }, { variable: name });
-const groups = OWN_PROCESS_GROUP.detached;
-const pause = () => new Promise<void>(resolve => setTimeout(resolve, STDIO_GRACE_MS).unref());
-
-/** Local MCP stdio transport with C-06 env filtering, POSIX process-group isolation, and Home ledger crash cleanup (C-09). */
-export class McpProcessGroupTransport implements Transport {
-  onclose?: () => void;
-  onerror?: (error: Error) => void;
-  onmessage?: (message: JSONRPCMessage) => void;
-  readonly stderr = new PassThrough();
-  private child?: ChildProcess;
-  private started?: ChildProcess;
-  private readonly buffer = new ReadBuffer();
-  private recorded: Promise<void> = Promise.resolve();
-
-  constructor(private readonly parameters: StdioServerParameters, private readonly home?: string) {}
-
-  get pid(): number | null { return this.started?.pid ?? null; }
-
-  start(): Promise<void> {
-    if (this.started) throw connectorErrors["connector.mcp.provider"]("MCP stdio transport already started", { key: "common.error.invalid" });
-    const declared = Object.keys(this.parameters.env ?? {}).find(isStartupCodeVariable);
-    if (declared) return Promise.reject(startupCodeVariableRefused(declared));
-    return new Promise((resolve, reject) => {
-      const child = spawn(this.parameters.command, this.parameters.args ?? [], { env: { ...inheritableEnvironment(getDefaultEnvironment(), LOCAL_SEARCH_PATH_SYNTAX), ...this.parameters.env },
-        cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], ...OWN_PROCESS_GROUP });
-      this.child = child;
-      this.started = child;
-      child.on("error", error => { reject(error); this.onerror?.(error); });
-      child.on("spawn", () => {
-        if (groups && this.home && child.pid !== undefined)
-          this.recorded = rememberMcpProcessGroup(this.home, { pid: child.pid, command: this.parameters.command, args: [...this.parameters.args ?? []] });
-        resolve();
-      });
-      child.on("close", () => {
-        if (this.child === child) this.child = undefined;
-        this.onclose?.();
-      });
-      child.stdin?.on("error", error => this.onerror?.(error));
-      child.stdout?.on("error", error => this.onerror?.(error));
-      child.stdout?.on("data", (chunk: Buffer) => {
-        this.buffer.append(chunk);
-        for (;;) {
-          let message: JSONRPCMessage | null;
-          try { message = this.buffer.readMessage(); }
-          catch (error) { this.onerror?.(error as Error); continue; }
-          if (!message) break;
-          this.onmessage?.(message);
-        }
-      });
-      child.stderr?.pipe(this.stderr);
-    });
-  }
-
-  send(message: JSONRPCMessage): Promise<void> {
-    const stdin = this.child?.stdin;
-    if (!stdin) return Promise.reject(new Error("Not connected"));
-    return new Promise(resolve => { if (stdin.write(serializeMessage(message))) resolve(); else stdin.once("drain", () => resolve()); });
-  }
-
-  async close(): Promise<void> {
-    const child = this.started;
-    this.child = undefined;
-    this.started = undefined;
-    this.buffer.clear();
-    const pid = child?.pid;
-    if (!child || pid === undefined) return;
-    try { await this.end(child); }
-    finally { if (groups && this.home) { await this.recorded; await forgetMcpProcessGroup(this.home, pid); } }
-  }
-
-  private async end(child: ChildProcess): Promise<void> {
-    const gone = () => child.exitCode !== null || child.signalCode !== null;
-    const exited = gone() ? Promise.resolve() : new Promise<void>(resolve => child.once("exit", () => resolve()));
-    try { child.stdin?.end(); } catch { /* already closed */ }
-    await Promise.race([exited, pause()]);
-    await endProgram(child, STDIO_GRACE_MS);
-  }
 }
 
 // ---------------------------------------------------------------------------
 // Dispatch tracking, local MCP launch validation, client open/use & setup
 // ---------------------------------------------------------------------------
 
+/** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
+export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"]("Disallowed startup environment variable", { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } }, { variable: name });
+
 export interface LocalMcpLaunch {
   executable: string;
   args: string[];
   cwd: string;
   environment_names: string[];
+  /** The person lets this program run outside the isolation. */
+  isolation?: "off";
 }
 export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
   protocol: "mcp";
@@ -247,51 +94,27 @@ const platformEnvironment = new Set(["PATH", "SHELL"]);
 // Refuse whole runtime environment families (C-06).
 const runtimeFamilyEnvironment = /^(?:CLASSPATH|JAVA_.*|JDK_.*|PYTHON.*|PERL.*|RUBY.*|NODE_.*|DOTNET_.*|PHP.*|LUA_.*|NPM_CONFIG_.*)$/u;
 
-export function businessMcpRequestId(message: unknown): RequestId | undefined {
-  if (isJSONRPCRequest(message) && (message.method === "tools/call" || message.method === "resources/read")) return message.id;
-}
+/** The requests that do something for the caller; the rest keep the connection going. */
+export const isBusinessMcpRequest = (method: unknown): boolean => method === "tools/call" || method === "resources/read";
 
+/** Whether a call has left for the server, and whether the server answered it. */
 export function trackMcpDispatch(onDispatch?: () => void) {
-  let id: RequestId | undefined, reply: { code?: number } | undefined;
+  let sent = false, reply: { code?: number } | undefined;
   return {
-    dispatched: () => id !== undefined,
+    dispatched: () => sent,
     answered: () => reply !== undefined,
     refusal: () => reply?.code,
-    send(requestId: RequestId) {
-      if (id !== undefined) throw connectorErrors["connector.mcp.provider"]("MCP tool call was already dispatched", { key: "common.service.unknown" });
-      id = requestId;
+    send() {
+      if (sent) return;
+      sent = true;
       onDispatch?.();
     },
-    observe(message: unknown) {
-      if (id === undefined || reply) return;
-      if (isJSONRPCErrorResponse(message) && message.id === id) reply = { code: message.error.code };
-      else if (isJSONRPCResultResponse(message) && message.id === id) reply = {};
-    },
+    answer(code?: number) { reply ??= { code }; },
   };
 }
 
 export type McpDispatch = ReturnType<typeof trackMcpDispatch>;
 export interface McpDispatchWatch { assertCurrent?(): void; dispatch?: McpDispatch }
-
-export function watchMcpReplies(transport: Transport, current: () => McpDispatchWatch): void {
-  const original = transport.onmessage;
-  transport.onmessage = (message, extra) => { current().dispatch?.observe(message); original?.(message, extra); };
-}
-
-/** Check the operation's authority immediately before the existing transport writes a business request to its pipe. */
-export function watchMcpStdioDispatch(transport: Transport, current: () => McpDispatchWatch): void {
-  watchMcpReplies(transport, current);
-  const send = transport.send.bind(transport);
-  transport.send = async (message, options) => {
-    const id = businessMcpRequestId(message);
-    if (id !== undefined) {
-      const operation = current();
-      requireSynchronous(operation.assertCurrent?.());
-      operation.dispatch?.send(id);
-    }
-    return send(message, options);
-  };
-}
 
 /** Persist canonical paths, so a later symlink change cannot redirect a previously selected launch. */
 export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
@@ -306,7 +129,7 @@ export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
     const cwd = realpathSync(input.cwd);
     if (!statSync(executable).isFile() || !statSync(cwd).isDirectory()) throw localMcpInvalid();
     accessSync(executable, constants.X_OK);
-    return { executable, cwd, args: [...input.args], environment_names: [...input.environment_names] };
+    return { executable, cwd, args: [...input.args], environment_names: [...input.environment_names], ...(input.isolation === "off" ? { isolation: "off" as const } : {}) };
   } catch { throw localMcpInvalid(); }
 }
 
@@ -316,39 +139,50 @@ export function localMcpEnvironment(launch: LocalMcpLaunch, values: Record<strin
   return Object.fromEntries(launch.environment_names.map(name => [name, values[name]!]));
 }
 
-export async function openLocalMcpClient(home: string, config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
-  signal?: AbortSignal): Promise<Client> {
+/**
+ * A session with a program on this machine. A variable that makes a program run or load other code is refused here, whoever set it (C-06).
+ * The operation's authority is checked again right before each request is written to its pipe, and
+ * `current` is read then, so one withdrawn meanwhile is refused there.
+ */
+export async function openMcpProgram(home: string, program: Omit<McpLocalProgram, "authorize" | "max_message_chars">, current: () => McpDispatchWatch): Promise<McpSession> {
+  const startupCode = Object.keys(program.environment).find(isStartupCodeVariable);
+  if (startupCode) throw startupCodeVariableRefused(startupCode);
+  return connectorHost().mcp.openProgram(home, { ...program, max_message_chars: MCP_MESSAGE_MAX_CHARS, authorize: method => ({
+    assertCurrent: () => { requireSynchronous(current().assertCurrent?.()); },
+    sent: () => { if (isBusinessMcpRequest(method)) current().dispatch?.send(); },
+  }) });
+}
+
+export async function openLocalMcpSession(home: string, config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
+  events: Pick<McpLocalProgram, "signal" | "onNotification" | "onEnded"> = {}): Promise<McpSession> {
   const launch = validateLocalMcpLaunch(config.launch);
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw localMcpInvalid();
   const values = localMcpEnvironment(launch, environment);
-  const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
-  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" }, home);
-  watchMcpStdioDispatch(transport, current);
-  transport.stderr?.on("data", () => undefined);
-  const abort = () => { void client.close().catch(() => {}); };
-  try {
-    signal?.throwIfAborted();
-    requireSynchronous(current().assertCurrent?.());
-    signal?.addEventListener("abort", abort, { once: true });
-    await client.connect(transport, { signal });
-    return client;
-  } catch (error) {
-    await client.close().catch(() => {});
-    throw error;
-  } finally { signal?.removeEventListener("abort", abort); }
+  events.signal?.throwIfAborted();
+  requireSynchronous(current().assertCurrent?.());
+  return openMcpProgram(home, { ...events, executable: launch.executable, args: launch.args, cwd: launch.cwd, environment: values,
+    isolation: launch.isolation ?? "on", own_folder: config.connectionId }, current);
 }
 
-export async function useLocalMcpClient<T>(home: string, config: LocalMcpConfiguration, environment: Record<string, string>,
-  options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: McpDispatch }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
-  await options.beforeDispatch?.();
-  options.signal?.throwIfAborted();
-  const client = await openLocalMcpClient(home, config, environment, () => options, options.signal);
+async function inspectLocalMcp(home: string, config: LocalMcpConfiguration, environment: Record<string, string>,
+  options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<McpInspection> {
+  const check = async () => { await options.beforeDispatch(); options.signal?.throwIfAborted(); };
+  await check();
+  const session = await openLocalMcpSession(home, config, environment, () => ({}), { signal: options.signal });
   try {
-    await options.beforeDispatch?.(); options.signal?.throwIfAborted();
-    const result = await run(client);
-    await options.beforeDispatch?.(); options.signal?.throwIfAborted();
-    return { result };
-  } finally { await client.close().catch(() => {}); }
+    await check();
+    const inspection = await inspectMcpSession(session, options);
+    await check();
+    return inspection;
+  } finally { await session.close().catch(() => {}); }
+}
+
+/** Why a local program did not get as far as saying what it offers, and what the person can do about it. */
+export function localMcpFailure(error: unknown, launch: LocalMcpLaunch): ActionError {
+  if (error instanceof ActionError) return error;
+  const failure = error instanceof McpClientError ? error.failure : undefined;
+  return connectorErrors["connector.mcp.provider"]("Local MCP startup or discovery failed", { key: failure === "no_isolation" ? "workbench.connectors.error.local-no-isolation"
+    : launch.isolation === "off" ? "workbench.connectors.error.local-failed" : "workbench.connectors.error.local-failed-isolated" });
 }
 
 /** The saved environment of a local MCP connection, and a check that the connection is still enabled and unchanged since `revision`. */
@@ -360,6 +194,16 @@ export function localMcpConnectionState(home: string, config: LocalMcpConfigurat
     const current = withConnectorConnections(home, store => store.require(config.connectionId), "required");
     if (!current.enabled || current.disconnected_at || current.updated_at !== revision) throw connectorErrors["connector.mcp.disconnected"]("Local MCP connection disabled or changed", { key: "workbench.connectors.error.changed" });
   } };
+}
+
+/** The person's decision for one program. Its tools and what the person allowed them stay as they are. */
+export function setLocalMcpIsolation(home: string, id: string, isolated: boolean): void {
+  withConnectorConnections(home, (store, readProtocol) => {
+    const config = readProtocol<LocalMcpConfiguration>(id);
+    if (config?.protocol !== "mcp" || config.transport !== "stdio") throw localMcpInvalid();
+    const { isolation: _, ...launch } = config.launch;
+    store.saveProgram(id, { ...config, launch: isolated ? launch : { ...launch, isolation: "off" } } as LocalMcpConfiguration);
+  }, "required");
 }
 
 export type LocalMcpSetup = Omit<LocalMcpSetupInput, "display_name" | "connection_id">;
@@ -393,71 +237,18 @@ export async function connectLocalMcp(home: string, input: { displayName: string
     if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("Original connection changed during local MCP setup", { key: "workbench.connectors.error.setup-changed" });
   };
   try {
-    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, { signal })));
+    const inspection = await withConnectorRequest(home, id, options.signal, signal => inspectLocalMcp(home, config, environment, { signal, beforeDispatch: current }));
     await current();
     const reference = connectorProtocolSecrets(home, id).reference("environment");
     const completion: ConnectorActivation = { kind: "mcp", target: { connectionId: id, expectedRevision: previous?.updated_at }, protocol: config,
       input: { connectionId: id, serviceId: CUSTOM_MCP_SERVICE, displayName: config.displayName, transport: "stdio", credentialRef: launch.environment_names.length ? reference : null },
       credentials: { [reference]: launch.environment_names.length ? JSON.stringify(environment) : null } };
     const status = pending ? pending.submit(completion) : { status: "connected" as const, connection: activateConnectorConnection(home, completion) };
-    return { connectionId: id, ...status, ...inspection.result };
+    return { connectionId: id, ...status, ...inspection };
   } catch (error) {
     pending?.fail();
-    if (error instanceof ActionError) throw error;
-    if (options.signal?.aborted) throw options.signal.reason;
-    throw connectorErrors["connector.mcp.provider"]("Local MCP startup or discovery failed", { key: "workbench.connectors.error.local-failed" });
-  }
-}
-
-export interface StdioChildRunControl {
-  signal?: AbortSignal;
-  beforeDispatch?(): void | Promise<void>;
-  assertCurrent?(): void;
-  dispatch?: McpDispatch;
-  checkActive?: () => void;
-}
-
-/** Starts a declared local stdio MCP server as a child process with its own ledger entry and cleanup. */
-export async function openStdioMcpChild(home: string, launch: StdioMcpLaunch, stdioTransport: ((parameters: StdioServerParameters) => Transport) | undefined, watch: () => McpDispatchWatch,
-  use: StdioChildRunControl): Promise<{ client: Client; close(): Promise<void>; pushChannel(): number }> {
-  const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
-  const close = async () => {
-    await client.close().catch(() => {});
-    launch.cleanup();
-  };
-  const abort = () => { void client.close().catch(() => {}); };
-  try {
-    const parameters: StdioServerParameters = { command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" };
-    const transport = stdioTransport ? stdioTransport(parameters) : new McpProcessGroupTransport(parameters, home);
-    watchMcpStdioDispatch(transport, watch);
-    (transport as { stderr?: { on?(event: "data", listener: () => void): unknown } | null }).stderr?.on?.("data", () => undefined);
-    await use.beforeDispatch?.();
-    use.signal?.throwIfAborted();
-    use.checkActive?.();
-    requireSynchronous(use.assertCurrent?.());
-    use.signal?.addEventListener("abort", abort, { once: true });
-    await client.connect(transport, { signal: use.signal });
-    use.checkActive?.();
-    return { client, close, pushChannel: () => 0 };
-  } catch (error) {
-    await close();
-    throw error;
-  } finally { use.signal?.removeEventListener("abort", abort); }
-}
-
-/** One use of a declared local stdio server: started for it and closed after it. */
-export async function runStdioMcpChild<T>(home: string, launch: StdioMcpLaunch, use: StdioChildRunControl & { stdioTransport?: (parameters: StdioServerParameters) => Transport },
-  run: (client: Client) => Promise<T>): Promise<{ result: T }> {
-  const opened = await openStdioMcpChild(home, launch, use.stdioTransport, () => ({ assertCurrent: use.checkActive, dispatch: use.dispatch }), use);
-  const abort = () => { void opened.client.close().catch(() => {}); };
-  use.signal?.addEventListener("abort", abort, { once: true });
-  try {
-    const result = await run(opened.client);
-    use.checkActive?.();
-    use.signal?.throwIfAborted();
-    return { result };
-  } finally {
-    use.signal?.removeEventListener("abort", abort);
-    await opened.close();
+    if (options.signal?.aborted && !(error instanceof ActionError)) throw options.signal.reason;
+    if (!previous) await connectorHost().mcp.forgetProgram(home, id).catch(() => {});
+    throw localMcpFailure(error, launch);
   }
 }

@@ -96,6 +96,7 @@ export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
+export { createMcpClient, mcpProgramFolder } from "./adapters/mcp-client.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";

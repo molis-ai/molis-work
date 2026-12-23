@@ -550,11 +550,11 @@ export function connectorCliHandlers(home: string): ActionHandlerBinding[] {
 }
 
 export async function submitLocalMcpSetup(home: string, id: string, environment: Record<string, string> | undefined,
-  remember: ConnectorMcpDirectory["remember"], control: { signal?: AbortSignal; beforeEffect(): void | Promise<void> }) {
+  remember: ConnectorMcpDirectory["remember"], control: { signal?: AbortSignal; beforeEffect(): void | Promise<void> }, isolated = true) {
   const request = connectorAuthorizationStatus(home, id), setup = request?.setup, plan = setup?.local_setup;
   if (!setup || !plan || request?.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
   if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/settings/connections?setup=${id}` };
-  const launch = { executable: plan.source.executable, args: plan.args, cwd: plan.cwd, environment_names: plan.environment_names };
+  const launch = { executable: plan.source.executable, args: plan.args, cwd: plan.cwd, environment_names: plan.environment_names, ...(isolated ? {} : { isolation: "off" as const }) };
   validateLocalMcpLaunch(launch);
   const values = localMcpEnvironment(launch, environment ?? {});
   await control.beforeEffect(); control.signal?.throwIfAborted();

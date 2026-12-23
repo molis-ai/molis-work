@@ -1,4 +1,5 @@
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
+import { createMcpClient } from "@molis-ai/molis-work-service-agent-host";
 import { provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
 import { raiseConnectionNotice, settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { activeReleaseProfile } from "./active-release-profile.js";
@@ -11,7 +12,7 @@ import { onHomePermissionRevoked } from "./permission-host.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { PREINSTALLED_LIST, isPreinstalledRecord } from "./preinstalled-packages.js";
-import { runBackgroundWorkIn } from "./product-home.js";
+import { installationCredentialFolders, runBackgroundWorkIn } from "./product-home.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { directoryWordResolver, installHostUiText } from "./ui-text-provider.js";
 
@@ -37,6 +38,7 @@ provideConnectorHost({
   },
   text: { install: installHostUiText, words: reader => directoryWordResolver(reader), background: runBackgroundWorkIn },
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
+  mcp: createMcpClient({ privatePaths: installationCredentialFolders }),
   onPermissionRevoked: onHomePermissionRevoked,
   observation: liveObservation,
   notices: { raise: raiseConnectionNotice, settle: settleConnectionNotices },

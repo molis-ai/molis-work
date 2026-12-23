@@ -96,6 +96,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   storageRoot: string;
   /** Where the App keeps its own credentials, asked for every command and file operation: neither gets in there, though a command reads most of the disk (C-02). */
   privatePaths?: () => readonly string[];
+  /** The folder kept for the program of a project's MCP server. */
+  mcpProgramFolder?: (serverId: string) => Promise<string>;
   /** The person's stored consent to run commands without a working system sandbox when the Runtime starts (D-28); changed later through `setCommandSandboxConsent`. */
   commandSandboxConsent?: boolean;
   /** A genuine live parent for this exact storage root; only the Host composition can pass it. */

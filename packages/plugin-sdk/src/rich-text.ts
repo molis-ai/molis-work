@@ -1,9 +1,9 @@
 import { compile } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
-import { parseEvents, type MarkdownEvents } from "./rich-text/parse.js";
+import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mailHref, safeExternalHref } from "./ui/html.js";
+import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
 import sanitizeHtml from "sanitize-html";
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
@@ -249,7 +249,9 @@ export function renderRichText(value: string | null | undefined, options: RichTe
       const cited = { index: Number(index), line: Number(line) };
       return citationHtml(claim, cited, citations.label(cited));
     }) : html;
-  } catch {
+  } catch (error) {
+    // Not read at all, it is shown as it is written, as a page shows it (`browser/rich-text.ts`).
+    if (error instanceof TangledMarkdownError) return `<p>${escapeHtml(source)}</p>`;
     return fallbackPlainParagraph(source);
   }
 }

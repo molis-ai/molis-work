@@ -122,7 +122,7 @@ test("until the page's plugin has been asked, nothing says a whole object can go
 });
 
 test("a box that turns to one that takes nothing says that and nothing before it, once", async t => {
-  const s = setup(t, {}), { cells } = drawn(t), heard: string[] = [];
+  const s = setup(t, { room: () => "carry.source-gone" }), { cells } = drawn(t), heard: string[] = [];
   Object.assign(globalThis.window, { molisAnnounce: (words: string) => { heard.push(words); } });
   await import("../apps/workbench/src/browser/contextual/carry.js");
   const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
@@ -130,11 +130,11 @@ test("a box that turns to one that takes nothing says that and nothing before it
   await s.settled();
   s.island.dataset.receiver = "discussion";
   await new Promise(resolve => setTimeout(resolve, 600));
-  assert.deepEqual(heard, ["carry.to-receiver:common.assistant", "carry.not-discussion"]);
-  assert.deepEqual(cells(), ["discussion.main-title carry.nowhere ✕"]);
+  assert.deepEqual(heard, ["carry.to-receiver:common.assistant", "carry.checking", "carry.source-gone"]);
+  assert.deepEqual(cells(), ["carry.give-to:项目主讨论 carry.nowhere ✕"]);
   drag.step({ phase: "drop", x: 10, y: 10 });
   await s.settled();
-  assert.deepEqual([s.refused, s.opened], [["carry.not-discussion"], []]);
+  assert.deepEqual([s.refused, s.opened], [["carry.source-gone"], []]);
 });
 
 test("files let go on the very words of a place that has just gone to another page go to that page", async t => {

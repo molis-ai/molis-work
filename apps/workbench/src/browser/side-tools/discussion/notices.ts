@@ -62,7 +62,7 @@ function wordsFor({ ask }: Outgoing) {
 }
 /** The person's own words as they wrote them; a shared reply is someone's message, shown only while it can be read here. */
 function wordsIn({ ask }: Outgoing, state: DiscussionState): string {
-  if (ask.kind === "message") return ask.draft.text;
+  if (ask.kind === "message") return ask.draft.text || ask.draft.excerpts.map(({ text }) => text).join("\n");
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
   if (ask.kind === "conclusion") return ask.note.text;
   const reply = state.messages.find((message) => message.id === ask.reply);

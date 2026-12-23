@@ -2,7 +2,7 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import { afterPress } from "../../browser-utils.js";
 import type { DiscussionObjectBridge } from "../../project-position.js";
-import { createAttachedCheck, type Drafts } from "./drafts.js";
+import { createAttachedCheck, subjectKey, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { ConclusionList } from "./conclusions.js";
 import { canCite, conclusionParts, paintNext, type Notes } from "./notes.js";
@@ -13,6 +13,7 @@ import {
   formatTime,
   lostAccess,
   replaceChanged,
+  saidIn,
   sharedLine,
   showError,
   smallButton,
@@ -34,6 +35,15 @@ interface StreamActions {
   trail: Trail;
   notes: Notes;
   hold: Reading["hold"];
+}
+
+const excerptFrom = (text: string) => el("div", "mw-disc-excerpt-from", text);
+const assistantOf = (name = "") => globalThis.t.text("workbench.discussion.excerpt-assistant", { name });
+/** Words from outside the chat, whole, and under them where they came from. */
+function excerptBox(text: string, ...below: HTMLElement[]): HTMLElement {
+  const box = el("blockquote", "mw-disc-excerpt");
+  box.append(el("p", "", text), ...below);
+  return box;
 }
 
 function renderMessageRow(
@@ -95,12 +105,20 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-quote",
         "open-quote",
-        (quoted.author?.display_name || "") + ": " + (quoted.body || globalThis.t.text("workbench.discussion.view-original")),
+        (quoted.author?.display_name || "") + ": " + (saidIn(quoted) || globalThis.t.text("workbench.discussion.view-original")),
         quoted.thread_id || "",
         quoted.id,
       ),
     );
   }
+  row.append(
+    ...(msg.excerpts ?? []).map(({ text, source }, index) => {
+      const from = excerptFrom(source === "assistant" ? assistantOf(msg.author?.display_name) : "");
+      // The workbench says it here, to who may know (project-position.ts).
+      if (!source) from.dataset.discussionExcerpt = String(index);
+      return excerptBox(text, from);
+    }),
+  );
   const conclusion = conclusionParts(msg, onFollow);
   row.append(...conclusion.above);
   const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
@@ -275,6 +293,42 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
   }
 }
 
+/** The words that go with the next message, whole, with where they came from as far as it can be seen now. */
+function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
+  const { t } = globalThis;
+  const fromOf = ({ source }: DiscussionState["excerpts"][number]) => {
+    if (source.kind === "assistant") return assistantOf(state.member?.display_name);
+    if (source.kind === "none") return "";
+    const title = state.origins.get(subjectKey(source.subject));
+    if (title) return t.text("workbench.discussion.excerpt-from", { title });
+    return title === undefined && !lostAccess(state) ? t.text("workbench.discussion.excerpt-checking") : t.text("workbench.discussion.excerpt-gone");
+  };
+  for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-excerpts]")) {
+    replaceChanged(
+      bar,
+      state.excerpts.map((excerpt, index) => {
+        const box = excerptBox(excerpt.text, excerptFrom(fromOf(excerpt)));
+        box.insertAdjacentHTML(
+          "beforeend",
+          renderButton({ label: t.text("workbench.discussion.remove-excerpt", { at: index + 1 }), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-remove": "" } }),
+        );
+        box.lastElementChild!.addEventListener("click", () => {
+          state.excerpts = state.excerpts.filter(({ id }) => id !== excerpt.id);
+          saveAttached();
+          paintAll();
+          const next = bar.querySelectorAll<HTMLElement>("[data-remove]")[Math.min(index, state.excerpts.length - 1)];
+          if (next) next.focus();
+          else focusBox(state);
+        });
+        // Two with the same words are two: the one that is removed is the one that was pressed.
+        box.dataset.excerpt = excerpt.id;
+        return box;
+      }),
+    );
+    bar.hidden = !state.excerpts.length;
+  }
+}
+
 /** The objects that go with the next message, in the order they are sent. */
 function paintSubjectChips(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
   const { t } = globalThis;
@@ -445,16 +499,21 @@ export function createView(
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
-    paintSubjectChips(state, drafts.saveAttached, () => {
+    const changed = () => {
       paintAttached();
-      // The bottom's box can be sent for the objects alone, so it follows what is left of them.
+      // The bottom's box can be sent for these alone, so it follows what is left of them.
       emitState();
-    });
+    };
+    paintExcerpts(state, drafts.saveAttached, changed);
+    paintSubjectChips(state, drafts.saveAttached, changed);
   };
   const checkAttached = createAttachedCheck(
     state,
     roomPath,
-    async (query) => (state.room ? anyBridge()?.search(state.room.id, query, new AbortController().signal) : undefined),
+    {
+      named: (subjects) => (state.room ? anyBridge()?.named(state.room.id, subjects, new AbortController().signal) : undefined),
+      sources: (subjects) => (state.room ? anyBridge()?.sources(state.room.id, subjects, new AbortController().signal) : undefined),
+    },
     paintAttached,
   );
   const paintDraft = () => {

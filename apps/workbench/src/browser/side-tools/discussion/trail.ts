@@ -26,6 +26,9 @@ const shownList = () => [...lists()].find((list) => list.checkVisibility());
 const backButton = () =>
   [...document.querySelectorAll<HTMLElement>("[data-discussion-back]")].find((node) => node.checkVisibility());
 
+/** Looked for in the words someone quoted, too: those are shown where the message's own words do not hold it. */
+const foundIn = (message: ImMessage, text: string) =>
+  message.excerpts?.find((one) => !message.body.toLowerCase().includes(text.toLowerCase()) && one.text.toLowerCase().includes(text.toLowerCase()))?.text ?? wordsOf(message);
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
@@ -189,7 +192,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
+      el("span", "mw-disc-result-text", excerpt(foundIn(message, search.text), search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;

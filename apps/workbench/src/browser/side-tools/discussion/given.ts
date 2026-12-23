@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IM_REQUEST_MAX_BYTES, type ImExcerptInput } from "@molis-ai/molis-work-contracts/services/im";
-import type { Draft, DraftExcerpt, Drafts } from "./drafts.js";
+import { subjectKey, type Draft, type DraftExcerpt, type Drafts } from "./drafts.js";
 import { requestOf } from "./outgoing.js";
 import { errorText, type DiscussionState, type Room } from "./room.js";
 import type { DiscussionView } from "./view.js";
@@ -19,7 +19,6 @@ export interface DiscussionPlace {
 }
 type Proved = { refused: string } | Pick<Draft, "excerpts" | "subjects">;
 
-export const subjectKey = ({ kind, id }: ActionSubject) => kind + ":" + id;
 const sameExcerpt = (one: ImExcerptInput, other: ImExcerptInput) => JSON.stringify([one.text, one.source]) === JSON.stringify([other.text, other.source]);
 /** As the service will count it, its receipt's number included. */
 const bytesOf = (draft: Pick<Draft, "text" | "quote" | "subjects" | "excerpts">) =>

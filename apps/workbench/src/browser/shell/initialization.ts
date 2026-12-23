@@ -198,6 +198,7 @@ function mountHomeAndDeferred(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   api: DeferredHost["api"],
+  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -719,7 +720,7 @@ export function mountShell(ui: ShellUi) {
   refs.directory = mountDirectory(page, () => page.publishing?.directory ?? refs.references);
   const openObject = createOpenObject(page);
   const workLine = mountWorkLineAndSearch(page, refs, ui, itemTabs, openObject);
-  const shared = mountHomeAndDeferred(page, refs, ui, barMenus, api);
+  const shared = mountHomeAndDeferred(page, refs, ui, barMenus, api, openObject);
   mountAssistantAndSurfaces(page, refs, ui, barMenus, itemTabs, openObject, workLine, shared);
   ui.connectors();
   bindSync();

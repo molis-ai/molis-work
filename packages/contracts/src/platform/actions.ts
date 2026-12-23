@@ -367,6 +367,8 @@ export interface ActionAccount {
     readonly path: string;
     readonly origin?: string;
     readonly encoding?: "rfc5322";
+    /** One fixed mutation. The other fields go out as its variables, so the person reads fields and never the document. */
+    readonly graphql?: string;
     readonly upload?: {
       readonly field: string;
       readonly content_type: string;

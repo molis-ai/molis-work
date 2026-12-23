@@ -382,6 +382,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     const part = send.upload.metadata_part;
     if (typeof part === "object") target.content[part.filename] = file.name;
   }
+  if (target && send?.graphql) target.content = { query: send.graphql, variables: target.content };
   const reviewed = confirmedPost ? postContent(confirmedPost, fields, position()) : send && target ? JSON.stringify(target.content) : undefined;
   const message = send?.encoding && target && plainMessage(target.content, id);
   const parameter = send?.upload?.json_header ?? jsonPost?.json_header;

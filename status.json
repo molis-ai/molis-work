@@ -1,6 +1,6 @@
 {
   "revision": "70b17328795f8379886d632602db6039ddeedeaf",
-  "generatedAt": "2026-12-23T08:20:17Z",
+  "generatedAt": "2026-12-23T08:32:47Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10161,6 +10161,10 @@
     {
       "number": 3788,
       "title": "docs(roadmap): 123-5 出处与反查本期暂停，后续批次不再等它（决定 115）"
+    },
+    {
+      "number": 3790,
+      "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     }
   ]
 }
